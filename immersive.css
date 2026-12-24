@@ -91,6 +91,10 @@ body:not(.touch-device) .touch-toggle-button {
   overflow-wrap: anywhere;
 }
 
+.touch-controls.layout-unlocked .touch-button {
+  border-style: dashed;
+}
+
 body.mobile-portrait .orientation-overlay {
   display: grid;
 }

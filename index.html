@@ -58,6 +58,7 @@
         <button class="back-button" data-action="pause">Ⅱ 暫停</button>
         <div id="battle-mode-label" class="battle-mode-label">1V1 ARCADE</div>
         <div class="battle-actions">
+          <button class="small-button touch-toggle-button" data-action="toggle-touch-lock" aria-label="鎖定觸控按鈕位置" aria-pressed="true">🔒 鎖定</button>
           <button class="small-button touch-toggle-button" data-action="toggle-touch-controls" aria-label="切換觸控操作按鈕" aria-pressed="true">觸控：顯示</button>
           <button class="small-button fullscreen-button" data-action="fullscreen" aria-label="切換全螢幕" aria-pressed="false">⛶ 全螢幕</button>
           <button class="small-button" data-action="restart">↻ 重新開始</button>
@@ -118,7 +119,7 @@
       <div class="screen-heading"><button class="back-button" data-home>← 返回</button><div><div class="eyebrow">MAKE IT YOURS</div><h2>操作設定</h2></div></div>
       <div class="settings-grid">
         <div class="settings-card"><h3>鍵盤配置</h3><div id="key-bindings"></div><button class="text-button" data-action="reset-keys">恢復預設按鍵</button></div>
-        <div class="settings-card"><h3>手機觸控</h3><p>觸控按鈕可直接拖曳至喜歡的位置。</p>
+        <div class="settings-card"><h3>手機觸控</h3><p>按鈕預設鎖定以防誤觸拖動；點戰鬥列的「鎖定」按鈕解鎖後，按住並拖曳即可調整位置。</p>
           <label class="range-label">按鈕大小 <input id="touch-size" type="range" min="70" max="140" value="100"><span id="touch-size-value">100%</span></label>
           <label class="range-label">按鈕透明度 <input id="touch-opacity" type="range" min="25" max="100" value="72"><span id="touch-opacity-value">72%</span></label>
         </div>

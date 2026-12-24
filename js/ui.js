@@ -11,6 +11,7 @@ export class GameUI {
   constructor(controls) {
     this.controls=controls;this.mode="duel";this.selected=[];this.pickSide=0;this.difficulty="normal";this.game=null;this.online=null;this.onlineSelection=[];
     try {this.touchControlsVisible=localStorage.getItem("milk-brawl-touch-visible")!=="false";}catch {this.touchControlsVisible=true;}
+    try {this.touchControlsLocked=localStorage.getItem("milk-brawl-touch-locked")!=="false";}catch {this.touchControlsLocked=true;}
     this.toastTimer=0;this.orientationPaused=false;this.bind();this.renderKeySettings();this.renderTouch();
     this.controls.onPause=()=>{if(this.game&&!this.game.finished&&$("#battle-screen").classList.contains("hidden")===false)this.togglePause();};
     this.controls.onChange=message=>{this.renderKeySettings();if(message)this.toast(message);};
@@ -94,6 +95,7 @@ export class GameUI {
     if(action==="pause")this.togglePause();
     if(action==="resume"){this.game?.resume();$("#pause-overlay").classList.add("hidden");}
     if(action==="toggle-touch-controls"){this.setTouchControlsVisible(!this.touchControlsVisible);return;}
+    if(action==="toggle-touch-lock"){this.setTouchControlsLocked(!this.touchControlsLocked);return;}
     if(action==="fullscreen"){this.toggleFullscreen();return;}
     if(action==="orientation-fullscreen"){this.enterFullscreen();return;}
     if(action==="restart"||action==="rematch"){
@@ -148,6 +150,25 @@ export class GameUI {
     if(root)root.classList.toggle("hidden",!this.touchControlsVisible);
     if(button){button.textContent=this.touchControlsVisible?"觸控：顯示":"觸控：隱藏";button.setAttribute("aria-pressed",String(this.touchControlsVisible));}
   }
+  setTouchControlsLocked(locked) {
+    this.touchControlsLocked=locked;
+    this.controls.clearTouch();
+    let message=locked?"觸控按鈕位置已鎖定。":"已解鎖按鈕，按住並拖曳可調整位置。";
+    try {localStorage.setItem("milk-brawl-touch-locked",String(locked));}
+    catch {message="無法儲存按鈕鎖定設定，本次遊戲仍會套用。";}
+    this.updateTouchLock();
+    this.toast(message);
+  }
+  updateTouchLock() {
+    const root=$("#touch-controls"),button=$("[data-action=toggle-touch-lock]");
+    if(root){root.classList.toggle("layout-locked",this.touchControlsLocked);root.classList.toggle("layout-unlocked",!this.touchControlsLocked);}
+    if(button){
+      button.textContent=this.touchControlsLocked?"🔒 鎖定":"🔓 編輯";
+      button.setAttribute("aria-label",this.touchControlsLocked?"解鎖觸控按鈕位置":"鎖定觸控按鈕位置");
+      button.setAttribute("aria-pressed",String(this.touchControlsLocked));
+      button.title=this.touchControlsLocked?"解鎖後可拖曳調整按鈕":"鎖定按鈕位置，避免遊玩時誤拖";
+    }
+  }
   updateFullscreenButton() {
     const active=Boolean(document.fullscreenElement);
     document.documentElement.classList.toggle("game-fullscreen",active);
@@ -180,12 +201,12 @@ export class GameUI {
     const root=$("#touch-controls");root.innerHTML=`<button class="touch-button jump" data-touch="jump">跳</button><div class="touch-group directional" data-touch-group="left"><button class="touch-button" data-touch="left" aria-label="向左移動">◀</button><button class="touch-button" data-touch="right" aria-label="向右移動">▶</button></div><div class="touch-group right touch-actions" data-touch-group="right"><button class="touch-button" data-touch="guard">防</button><button class="touch-button attack" data-touch="attack">攻</button></div><div class="touch-group right touch-skills" data-touch-group="skills"><button class="touch-button skill" data-touch="skill1"></button><button class="touch-button skill" data-touch="skill2"></button><button class="touch-button skill" data-touch="skill3"></button></div>`;
     let active=null;
     root.querySelectorAll("[data-touch]").forEach(button=>{
-      button.addEventListener("pointerdown",e=>{e.preventDefault();button.setPointerCapture(e.pointerId);const r=button.getBoundingClientRect();active={button,x:e.clientX,y:e.clientY,offsetX:e.clientX-r.left,offsetY:e.clientY-r.top,moved:false};button.classList.add("active");this.controls.touch(button.dataset.touch,true);});
+      button.addEventListener("pointerdown",e=>{e.preventDefault();button.setPointerCapture(e.pointerId);const r=button.getBoundingClientRect();active={button,x:e.clientX,y:e.clientY,offsetX:e.clientX-r.left,offsetY:e.clientY-r.top,moved:false,locked:this.touchControlsLocked};if(active.locked){button.classList.add("active");this.controls.touch(button.dataset.touch,true);}});
       button.addEventListener("pointermove",e=>{
-        if(!active||active.button!==button)return;
+        if(!active||active.button!==button||active.locked||this.touchControlsLocked)return;
         const dx=e.clientX-active.x,dy=e.clientY-active.y;
         if(Math.abs(dx)+Math.abs(dy)>12){
-          if(!active.moved){active.moved=true;this.controls.touch(button.dataset.touch,false);button.classList.remove("active");root.append(button);}
+          if(!active.moved){active.moved=true;button.classList.remove("active");root.append(button);}
           const box=root.getBoundingClientRect(),r=button.getBoundingClientRect();
           const left=Math.max(0,Math.min(box.width-r.width,e.clientX-box.left-active.offsetX));
           const top=Math.max(0,Math.min(box.height-r.height,e.clientY-box.top-active.offsetY));
@@ -193,11 +214,12 @@ export class GameUI {
           localStorage.setItem(`milk-brawl-touch-button-${button.dataset.touch}`,JSON.stringify({left:button.style.left,top:button.style.top}));
         }
       });
-      const up=e=>{if(!active||active.button!==button)return;this.controls.touch(button.dataset.touch,false);button.classList.remove("active");active=null;};button.addEventListener("pointerup",up);button.addEventListener("pointercancel",up);
+      const up=()=>{if(!active||active.button!==button)return;if(active.locked)this.controls.touch(button.dataset.touch,false);else if(!active.moved){this.controls.touch(button.dataset.touch,true);this.controls.touch(button.dataset.touch,false);}button.classList.remove("active");active=null;};button.addEventListener("pointerup",up);button.addEventListener("pointercancel",up);
     });
     for(const button of [...root.querySelectorAll("[data-touch]")]){try{const pos=JSON.parse(localStorage.getItem(`milk-brawl-touch-button-${button.dataset.touch}`)||"null");if(pos){root.append(button);button.style.position="absolute";button.style.left=pos.left;button.style.top=pos.top;button.style.right="auto";button.style.bottom="auto";}}catch{}}
     this.setTouchSettings();
     this.updateTouchToggle();
+    this.updateTouchLock();
   }
   updateTouchSkillNames() {
     const fighter=this.game?.fighters[0];
