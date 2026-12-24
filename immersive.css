@@ -52,6 +52,45 @@ body:not(.touch-device) .touch-toggle-button {
   font: 64px var(--mono);
 }
 
+.touch-controls .touch-button {
+  font-size: 15px;
+}
+
+.touch-controls .touch-button.jump {
+  left: 5%;
+  bottom: 31%;
+}
+
+.touch-controls .touch-group.directional {
+  left: 4%;
+  bottom: 3%;
+  gap: 18px;
+}
+
+.touch-controls .touch-group.touch-actions {
+  right: 4%;
+  bottom: 25%;
+  left: auto;
+  width: auto;
+  flex-wrap: nowrap;
+  gap: 20px;
+}
+
+.touch-controls .touch-group.touch-skills {
+  right: 4%;
+  bottom: 3%;
+  left: auto;
+  width: auto;
+  flex-wrap: nowrap;
+  gap: 14px;
+}
+
+.touch-controls .touch-button.skill {
+  padding: 5px;
+  font: 700 10px/1.15 var(--sans);
+  overflow-wrap: anywhere;
+}
+
 body.mobile-portrait .orientation-overlay {
   display: grid;
 }

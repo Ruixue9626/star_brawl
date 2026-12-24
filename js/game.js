@@ -220,7 +220,7 @@ export class Game {
     const bx=left?x:x+width-275,bw=275;c.fillStyle="#10121dbb";c.fillRect(bx,y+40,bw,13);c.fillStyle=left?"#ff5e7d":"#73e4d4";c.fillRect(left?bx:bx+bw-bw*clamp(f.hp/f.maxHp,0,1),y+40,bw*clamp(f.hp/f.maxHp,0,1),13);
     c.strokeStyle="#fff5";c.strokeRect(bx,y+40,bw,13);
     c.fillStyle="#10121dbb";c.fillRect(bx,y+57,bw,6);c.fillStyle="#f9d66b";c.fillRect(bx,y+57,bw*clamp(f.energy/100,0,1),6);
-    for(let i=0;i<3;i++){const skill=char.skills[i];if(!skill)continue;const sx=left?x+i*39:x+width-24-i*39,sy=y+75;c.fillStyle=f.cooldowns[i]>0?"#393c4c":"#292c40";c.fillRect(sx,sy,29,18);c.strokeStyle=f.cooldowns[i]>0?"#77788b":char.accent;c.strokeRect(sx,sy,29,18);c.textAlign="center";c.font="9px 'DM Mono',monospace";c.fillStyle=f.cooldowns[i]>0?"#999":"#fff";c.fillText(["J","K","L"][i],sx+14.5,sy+12);if(f.cooldowns[i]>0)c.fillText(f.cooldowns[i].toFixed(0),sx+14.5,sy+29);}
+    for(let i=0;i<3;i++){const skill=char.skills[i];if(!skill)continue;const sw=60,sh=18,gap=7,sx=left?x+i*(sw+gap):x+width-sw-i*(sw+gap),sy=y+75;c.fillStyle=f.cooldowns[i]>0?"#393c4c":"#292c40";c.fillRect(sx,sy,sw,sh);c.strokeStyle=f.cooldowns[i]>0?"#77788b":char.accent;c.strokeRect(sx,sy,sw,sh);c.textAlign="center";c.font="8px 'Nunito Sans',sans-serif";c.fillStyle=f.cooldowns[i]>0?"#999":"#fff";c.fillText(skill.name,sx+sw/2,sy+12,sw-4);if(f.cooldowns[i]>0)c.fillText(f.cooldowns[i].toFixed(0),sx+sw/2,sy+29);}
     c.textAlign=left?"left":"right";c.fillStyle="#f9d66b";c.font="900 22px 'DM Mono',monospace";
     if(f.combo>1)c.fillText(`${f.combo} HIT`,left?x:x+width,y+126);
     c.fillStyle="#c7c7d4";c.font="9px 'DM Mono',monospace";c.fillText(`DMG ${Math.floor(f.totalDamage)}`,left?x:x+width,y+143);

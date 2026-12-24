@@ -160,7 +160,8 @@ export class GameUI {
     this.show("battle");$("#pause-overlay").classList.add("hidden");$("#result-overlay").classList.add("hidden");
     $("#battle-mode-label").textContent=modeNames[config.mode];$("#training-tools").classList.toggle("hidden",config.mode!=="training");
     $("#battle-hint").classList.toggle("hidden",Boolean(network));this.buildTouch();
-    this.game=new Game({canvas:$("#arena"),config,controls:this.controls,difficulty:this.difficulty,network,onEnd:result=>this.showResult(result),onRound:result=>this.toast(result.winner===-1?"雙方同時淘汰，下一組上場！":`${result.winner===0?"我方":"對手"}勝出，下一組上場！`),onTraining:stats=>{const el=$("#training-stats");if(el)el.textContent=`單次 ${stats.damage}　COMBO ${stats.combo}　總傷害 ${Math.floor(stats.total)}`;}});
+    this.game=new Game({canvas:$("#arena"),config,controls:this.controls,difficulty:this.difficulty,network,onEnd:result=>this.showResult(result),onRound:result=>{this.toast(result.winner===-1?"雙方同時淘汰，下一組上場！":`${result.winner===0?"我方":"對手"}勝出，下一組上場！`);requestAnimationFrame(()=>this.updateTouchSkillNames());},onTraining:stats=>{const el=$("#training-stats");if(el)el.textContent=`單次 ${stats.damage}　COMBO ${stats.combo}　總傷害 ${Math.floor(stats.total)}`;}});
+    this.updateTouchSkillNames();
     this.updateOrientationNotice();
     if(this.isMobile()&&!network)void this.enterFullscreen();
     else void this.requestLandscape();
@@ -176,7 +177,7 @@ export class GameUI {
     $("#key-bindings").innerHTML=this.controls.rows().map(r=>`<div class="key-row"><span>${r.label}</span><button data-bind="${r.action}">${r.key}</button></div>`).join("");
   }
   buildTouch() {
-    const root=$("#touch-controls");root.innerHTML=`<div class="touch-group" data-touch-group="left"><button class="touch-button" data-touch="left">◀</button><button class="touch-button" data-touch="right">▶</button><button class="touch-button" data-touch="jump">跳</button></div><div class="touch-group right" data-touch-group="right"><button class="touch-button" data-touch="guard">防</button><button class="touch-button attack" data-touch="attack">攻</button><button class="touch-button skill" data-touch="skill1">J</button><button class="touch-button skill" data-touch="skill2">K</button><button class="touch-button skill" data-touch="skill3">L</button></div>`;
+    const root=$("#touch-controls");root.innerHTML=`<button class="touch-button jump" data-touch="jump">跳</button><div class="touch-group directional" data-touch-group="left"><button class="touch-button" data-touch="left" aria-label="向左移動">◀</button><button class="touch-button" data-touch="right" aria-label="向右移動">▶</button></div><div class="touch-group right touch-actions" data-touch-group="right"><button class="touch-button" data-touch="guard">防</button><button class="touch-button attack" data-touch="attack">攻</button></div><div class="touch-group right touch-skills" data-touch-group="skills"><button class="touch-button skill" data-touch="skill1"></button><button class="touch-button skill" data-touch="skill2"></button><button class="touch-button skill" data-touch="skill3"></button></div>`;
     let active=null;
     root.querySelectorAll("[data-touch]").forEach(button=>{
       button.addEventListener("pointerdown",e=>{e.preventDefault();button.setPointerCapture(e.pointerId);const r=button.getBoundingClientRect();active={button,x:e.clientX,y:e.clientY,offsetX:e.clientX-r.left,offsetY:e.clientY-r.top,moved:false};button.classList.add("active");this.controls.touch(button.dataset.touch,true);});
@@ -198,6 +199,16 @@ export class GameUI {
     this.setTouchSettings();
     this.updateTouchToggle();
   }
+  updateTouchSkillNames() {
+    const fighter=this.game?.fighters[0];
+    if(!fighter)return;
+    $("#touch-controls").querySelectorAll(".touch-button.skill").forEach((button,index)=>{
+      const name=fighter.character.skills[index]?.name||`技能${index+1}`;
+      button.textContent=name;
+      button.title=name;
+      button.setAttribute("aria-label",name);
+    });
+  }
   renderTouch(){this.buildTouch();}
   saveTouchSetting(name,value){try{const data=JSON.parse(localStorage.getItem("milk-brawl-touch-settings")||"{}");data[name]=Number(value);localStorage.setItem("milk-brawl-touch-settings",JSON.stringify(data));}catch{}}
   setTouchSettings(){
@@ -205,7 +216,7 @@ export class GameUI {
     const size=data.size||100,opacity=data.opacity||72;
     $("#touch-size").value=size;$("#touch-size-value").textContent=`${size}%`;$("#touch-opacity").value=opacity;$("#touch-opacity-value").textContent=`${opacity}%`;
     $("#touch-controls").style.setProperty("--touch-size",`${size/100}`);$("#touch-controls").style.setProperty("--touch-opacity",`${opacity/100}`);
-    $("#touch-controls").querySelectorAll(".touch-button").forEach(button=>{button.style.width=`${58*size/100}px`;button.style.height=`${58*size/100}px`;button.style.opacity=opacity/100;if(button.classList.contains("skill")){button.style.width=`${47*size/100}px`;button.style.height=`${47*size/100}px`;}});
+    $("#touch-controls").querySelectorAll(".touch-button").forEach(button=>{const diameter=button.classList.contains("skill")?76:84;button.style.width=`${diameter*size/100}px`;button.style.height=`${diameter*size/100}px`;button.style.opacity=opacity/100;});
   }
   toast(text){const box=$("#toast");box.textContent=text;box.classList.remove("hidden");clearTimeout(this.toastTimer);this.toastTimer=setTimeout(()=>box.classList.add("hidden"),2200);}
   ensureOnline(){
