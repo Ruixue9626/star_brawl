@@ -35,6 +35,10 @@ body.game-active .arena-wrap {
   color: var(--muted);
 }
 
+.orientation-overlay button {
+  margin-top: 8px;
+}
+
 .rotate-icon {
   color: var(--yellow);
   font: 64px var(--mono);
