@@ -124,6 +124,7 @@ export class GameUI {
   isMobile() {return navigator.maxTouchPoints>0||window.matchMedia("(max-width: 850px)").matches;}
   updateOrientationNotice() {
     const portrait=window.matchMedia("(orientation: portrait)").matches;
+    document.body.classList.toggle("touch-device",Boolean(this.game&&this.isMobile()));
     const needsRotate=Boolean(this.game&&this.isMobile()&&portrait);
     document.body.classList.toggle("mobile-portrait",needsRotate);
     if(needsRotate&&this.game&&!this.game.paused&&!this.game.finished){this.game.pause();this.orientationPaused=true;}
