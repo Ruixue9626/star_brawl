@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10121f">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='52' font-size='52'%3E🥛%3C/text%3E%3C/svg%3E">
+  <title>奶家族大亂鬥 — MILK BRAWL</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="奶家族大亂鬥首頁" data-home>
+        <span class="brand-mark">🥛</span>
+        <span><b>奶家族</b><small>MILK BRAWL</small></span>
+      </a>
+      <div class="topbar-right">
+        <span class="online-indicator"><i></i> ARCADE READY</span>
+        <button class="icon-button" data-screen="settings" aria-label="操作設定">⚙</button>
+      </div>
+    </header>
+
+    <section id="home-screen" class="screen home-screen">
+      <div class="home-art" aria-hidden="true">
+        <div class="sun"></div><div class="city"></div>
+        <div class="hero hero-left">🥛</div><div class="hero hero-right">🍓</div>
+        <div class="impact">VS</div><div class="floor"></div>
+      </div>
+      <div class="home-copy">
+        <div class="eyebrow"><span class="eyebrow-line"></span> FAMILY FIGHTING LEAGUE <span class="eyebrow-line"></span></div>
+        <h1>奶家族<br><span>大亂鬥</span></h1>
+        <p>選好你的奶力，準備開打！</p>
+        <div class="home-actions">
+          <button class="primary-button" data-mode="duel">開始對戰 <span>→</span></button>
+          <button class="secondary-button" data-mode="teams">3v3 車輪戰</button>
+          <button class="secondary-button" data-mode="training">訓練場</button>
+          <button class="secondary-button" data-screen="online">好友對戰 <span class="live-dot"></span></button>
+        </div>
+        <div class="home-foot"><span>← → 移動</span><span>W 跳躍</span><span>U 攻擊</span><span>J K L 技能</span></div>
+      </div>
+      <div class="edition-tag">NO. 001 <b>奶味十足</b></div>
+    </section>
+
+    <section id="select-screen" class="screen panel-screen hidden">
+      <div class="screen-heading">
+        <button class="back-button" data-home>← 返回</button>
+        <div><div class="eyebrow">CHOOSE YOUR FIGHTER</div><h2 id="select-title">選擇角色</h2></div>
+        <span id="select-step" class="step-tag">01 / 02</span>
+      </div>
+      <div id="character-select" class="character-select"></div>
+      <div id="select-footer" class="select-footer"></div>
+    </section>
+
+    <section id="battle-screen" class="screen battle-screen hidden">
+      <div class="battle-topline">
+        <button class="back-button" data-pause>Ⅱ 暫停</button>
+        <div id="battle-mode-label" class="battle-mode-label">1V1 ARCADE</div>
+        <button class="small-button" data-action="restart">↻ 重新開始</button>
+      </div>
+      <div class="arena-wrap">
+        <canvas id="arena" width="1000" height="560" aria-label="格鬥遊戲畫面"></canvas>
+        <div id="touch-controls" class="touch-controls" aria-label="觸控控制"></div>
+        <div id="pause-overlay" class="game-overlay hidden">
+          <div class="overlay-card"><div class="eyebrow">BATTLE PAUSED</div><h2>暫停中</h2>
+            <button class="primary-button" data-action="resume">繼續戰鬥</button>
+            <button class="secondary-button" data-action="restart">重新開始</button>
+            <button class="text-button" data-home>回到主選單</button>
+          </div>
+        </div>
+        <div id="result-overlay" class="game-overlay hidden">
+          <div class="overlay-card"><div class="eyebrow">MATCH COMPLETE</div><h2 id="result-title">勝利！</h2>
+            <p id="result-copy"></p>
+            <button class="primary-button" data-action="rematch">再戰一場</button>
+            <button class="secondary-button" data-home>回到主選單</button>
+          </div>
+        </div>
+      </div>
+      <div class="battle-controls-hint" id="battle-hint">A / D 移動　W 跳躍　S 防禦　U 攻擊　J / K / L 技能　ESC 暫停</div>
+      <div id="training-tools" class="training-tools hidden">
+        <span>訓練工具</span><button data-training="reset">重置位置</button><button data-training="refill">補滿生命／能量</button><button data-training="cooldowns">重置冷卻</button>
+        <span id="training-stats"></span>
+      </div>
+    </section>
+
+    <section id="online-screen" class="screen panel-screen hidden">
+      <div class="screen-heading"><button class="back-button" data-home>← 返回</button><div><div class="eyebrow">PLAY WITH A FRIEND</div><h2>好友對戰</h2></div></div>
+      <div class="online-layout">
+        <div class="online-card">
+          <div class="online-symbol">＋</div><h3>建立房間</h3><p>建立 1v1 或 3v3 房間，分享房間碼邀請好友。</p>
+          <label>對戰模式<select id="online-mode"><option value="duel">1v1 對戰</option><option value="teams">3v3 車輪戰</option></select></label>
+          <button class="primary-button" data-online="create">建立房間</button>
+        </div>
+        <div class="online-card">
+          <div class="online-symbol">⌕</div><h3>加入房間</h3><p>輸入好友分享的六位數房間碼。</p>
+          <label>房間碼<input id="room-code-input" maxlength="6" inputmode="numeric" placeholder="000000"></label>
+          <button class="secondary-button" data-online="join">加入房間</button>
+        </div>
+      </div>
+      <div id="online-status" class="online-status" role="status">連線伺服器後即可進行真正的即時好友對戰。</div>
+      <div id="room-panel" class="room-panel hidden"></div>
+    </section>
+
+    <section id="settings-screen" class="screen panel-screen hidden">
+      <div class="screen-heading"><button class="back-button" data-home>← 返回</button><div><div class="eyebrow">MAKE IT YOURS</div><h2>操作設定</h2></div></div>
+      <div class="settings-grid">
+        <div class="settings-card"><h3>鍵盤配置</h3><div id="key-bindings"></div><button class="text-button" data-action="reset-keys">恢復預設按鍵</button></div>
+        <div class="settings-card"><h3>手機觸控</h3><p>觸控按鈕可直接拖曳至喜歡的位置。</p>
+          <label class="range-label">按鈕大小 <input id="touch-size" type="range" min="70" max="140" value="100"><span id="touch-size-value">100%</span></label>
+          <label class="range-label">按鈕透明度 <input id="touch-opacity" type="range" min="25" max="100" value="72"><span id="touch-opacity-value">72%</span></label>
+        </div>
+      </div>
+    </section>
+
+    <section id="help-screen" class="screen panel-screen hidden">
+      <div class="screen-heading"><button class="back-button" data-home>← 返回</button><div><div class="eyebrow">FIGHTER'S MANUAL</div><h2>操作說明</h2></div></div>
+      <div class="help-grid">
+        <article class="settings-card"><h3>移動與攻擊</h3><p><kbd>A</kbd> / <kbd>D</kbd> 移動　<kbd>W</kbd> 跳躍　<kbd>S</kbd> 防禦</p><p><kbd>U</kbd> 普通攻擊（三段連擊）　<kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> 使用技能</p></article>
+        <article class="settings-card"><h3>連段與防禦</h3><p>第三段普通攻擊會擊飛對手，攻擊命中後能銜接技能。第 4 擊起傷害逐次遞減，最低為原傷害的一半。</p><p>防禦可減少正面傷害；跳躍追擊被擊飛的對手，延長你的連段！</p></article>
+        <article class="settings-card"><h3>技能資源</h3><p>攻擊命中會累積能量。三種技能各有獨立冷卻與能量消耗，角色的能力值與定位會影響實戰表現。</p></article>
+        <article class="settings-card"><h3>車輪戰與訓練</h3><p>3v3 每次出場一名角色，勝者保留生命並回復 15 點。訓練場不計時，木樁不會反擊，可隨時重置。</p></article>
+      </div>
+    </section>
+
+    <footer class="footer"><span>© MILK FAMILY FIGHTING LEAGUE</span><button data-screen="help">操作說明</button><span>CANVAS ARCADE · 60 FPS</span></footer>
+  </main>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

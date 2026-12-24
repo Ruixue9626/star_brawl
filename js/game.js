@@ -1,0 +1,246 @@
+import {fighterById} from "./characters.js";
+import {FighterAI} from "./ai.js";
+
+const W=1000,H=560,FLOOR=438,STEP=1/60,GRAVITY=1450;
+const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+const rectHit=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
+
+class Fighter {
+  constructor(id,side,x) {
+    this.character=fighterById(id);this.side=side;this.x=x;this.y=FLOOR;this.vx=0;this.vy=0;this.w=48;this.h=106;
+    this.maxHp=this.character.hp;this.hp=this.maxHp;this.energy=40;this.cooldowns=[0,0,0];this.facing=side===0?1:-1;
+    this.grounded=true;this.stun=0;this.invulnerable=0;this.guard=false;this.shield=0;this.attack=null;this.recovery=0;
+    this.combo=0;this.comboTimer=0;this.controlledFor=0;this.armorTimer=0;this.totalDamage=0;
+  }
+  resetTransient() {
+    this.vx=0;this.vy=0;this.y=FLOOR;this.stun=0;this.invulnerable=0;this.guard=false;this.shield=0;this.attack=null;
+    this.recovery=0;this.combo=0;this.comboTimer=0;this.controlledFor=0;this.armorTimer=0;this.cooldowns=[0,0,0];this.energy=40;
+  }
+}
+
+export class Game {
+  constructor({canvas,config,controls,difficulty="normal",network=null,onEnd=()=>{},onTraining=()=>{},onRound=()=>{}}) {
+    this.canvas=canvas;this.ctx=canvas.getContext("2d");this.config=config;this.controls=controls;this.difficulty=difficulty;this.network=network;
+    this.onEnd=onEnd;this.onTraining=onTraining;this.onRound=onRound;this.mode=config.mode;this.localSide=config.localSide??0;
+    this.playerTeam=[...(config.playerTeam||[config.playerId||"milk"])];this.enemyTeam=[...(config.enemyTeam||[config.enemyId||"strawberry"])];
+    this.playerIndex=0;this.enemyIndex=0;this.timer=this.mode==="training"?Infinity:110;this.elapsed=0;this.active=true;this.paused=false;this.finished=false;
+    this.ai=new FighterAI(difficulty);this.projectiles=[];this.effects=[];this.shake=0;this.damageWindow=0;this.trainingDamage=0;this.trainingCombo=0;this.accumulator=0;this.lastFrame=0;
+    this.fighters=[new Fighter(this.playerTeam[0],0,310),new Fighter(this.enemyTeam[0],1,690)];
+    if(this.mode==="training"){this.fighters[1].character={...this.fighters[1].character,name:"訓練木樁",icon:"🎯",color:"#c8ccd8",accent:"#f9d66b",hp:99999,speed:0,jump:0,power:0,guard:0,skills:[]};this.fighters[1].maxHp=99999;this.fighters[1].hp=99999;}
+    this.frame=this.frame.bind(this);this.raf=requestAnimationFrame(this.frame);
+  }
+  frame(now) {
+    if(!this.active)return;
+    if(!this.lastFrame)this.lastFrame=now;
+    const dt=Math.min(.1,(now-this.lastFrame)/1000);this.lastFrame=now;
+    if(!this.paused&&!this.finished) {
+      this.accumulator=Math.min(this.accumulator+dt,.25);
+      while(this.accumulator>=STEP){this.update(STEP);this.accumulator-=STEP;}
+    }
+    this.render();this.raf=requestAnimationFrame(this.frame);
+  }
+  inputsFor(f) {
+    if(this.network) {
+      if(f.side===this.localSide) {
+        const input=this.readLocalInput();
+        this.network.sendInput(input);return input;
+      }
+      return this.network.consumeRemoteInput();
+    }
+    if(f.side===0)return this.readLocalInput();
+    if(this.mode==="training")return {left:false,right:false,guard:false,jump:false,attack:false,skill:-1};
+    return this.ai.decide(f,this.fighters[0],STEP);
+  }
+  readLocalInput() {
+    const c=this.controls,skills=[c.consume("skill1"),c.consume("skill2"),c.consume("skill3")];
+    return {left:c.actionDown("left"),right:c.actionDown("right"),guard:c.actionDown("guard"),jump:c.consume("jump"),attack:c.consume("attack"),skill:skills.indexOf(true)};
+  }
+  update(dt) {
+    if(!this.finished&&this.timer!==Infinity){this.timer=Math.max(0,this.timer-dt);if(this.timer===0){this.finish(this.fighters[0].hp===this.fighters[1].hp?-1:this.fighters[0].hp>this.fighters[1].hp?0:1);return;}}
+    this.elapsed+=dt;this.damageWindow=Math.max(0,this.damageWindow-dt);this.shake=Math.max(0,this.shake-dt);
+    for(let i=0;i<2;i++)this.updateFighter(this.fighters[i],this.inputsFor(this.fighters[i]),dt);
+    this.separateFighters();
+    for(const f of this.fighters)if(f.attack)this.resolveAttack(f);
+    this.updateProjectiles(dt);
+    for(const fx of this.effects)fx.life-=dt;
+    this.effects=this.effects.filter(fx=>fx.life>0);
+    if(this.mode==="training")this.onTraining({damage:this.trainingDamage,combo:this.trainingCombo,total:this.fighters[0].totalDamage});
+    else this.handleKnockout();
+  }
+  updateFighter(f,input,dt) {
+    f.cooldowns=f.cooldowns.map(t=>Math.max(0,t-dt));f.recovery=Math.max(0,f.recovery-dt);f.invulnerable=Math.max(0,f.invulnerable-dt);
+    f.shield=Math.max(0,f.shield-dt);f.armorTimer=Math.max(0,f.armorTimer-dt);f.comboTimer=Math.max(0,f.comboTimer-dt);
+    if(f.comboTimer===0&&f.combo>0){f.combo=0;f.normalChain=0;}
+    f.energy=Math.min(100,f.energy+dt*4.2);
+    const enemy=this.fighters[1-f.side];
+    if(!f.guard&&!(f.attack&&f.attack.kind==="guard"))f.facing=enemy.x>=f.x?1:-1;
+    f.guard=!!input.guard&&f.grounded&&f.stun<=0&&!f.attack;
+    if(f.guard)f.vx*=Math.pow(.08,dt);
+    if(f.stun>0){f.stun=Math.max(0,f.stun-dt);f.vx*=Math.pow(.26,dt);}
+    else {
+      const moving=(input.right?1:0)-(input.left?1:0);
+      if(moving&&!f.guard)f.vx=moving*f.character.speed;
+      else if(!f.guard)f.vx*=Math.pow(.015,dt);
+      if(input.jump&&f.grounded&&!f.guard){f.vy=-f.character.jump;f.grounded=false;this.effect(f.x,f.y,"jump","#fff2b0",.22);}
+      if(input.skill>=0)this.startSkill(f,input.skill);
+      if(input.attack&&!f.attack&&f.recovery<=0)this.startAttack(f);
+    }
+    if(f.attack) {
+      f.attack.timer+=dt;
+      if(f.attack.kind==="dash"&&f.attack.timer<.18)f.vx=f.facing*f.character.speed*1.65;
+      if(f.attack.timer>=f.attack.duration){f.recovery=f.attack.recovery;f.attack=null;}
+    }
+    f.x+=f.vx*dt;f.y+=f.vy*dt;
+    if(!f.grounded){f.vy+=GRAVITY*dt;if(f.y>=FLOOR){f.y=FLOOR;f.vy=0;f.grounded=true;}}
+    f.x=clamp(f.x,65,W-65);
+  }
+  startAttack(f) {
+    const n=(f.normalChain||0)%3, base=[3,3,6][n];
+    f.normalChain=n+1;f.attack={kind:"normal",timer:0,duration:.39,activeStart:.1,activeEnd:.2,recovery:.13,damage:base*f.character.power,range:92,knockback:n===2?420:190,hit:false,comboStep:n};
+    f.attackSerial=(f.attackSerial||0)+1;
+  }
+  startSkill(f,index) {
+    const skill=f.character.skills[index];if(!skill||f.cooldowns[index]>0||f.energy<skill.cost)return;
+    f.energy-=skill.cost;f.cooldowns[index]=skill.cooldown;
+    if(skill.kind==="shield"){f.shield=skill.duration;this.effect(f.x,f.y,"shield",f.character.accent,.75);return;}
+    if(skill.kind==="projectile"){this.projectiles.push({side:f.side,x:f.x+f.facing*38,y:f.y-61,vx:f.facing*skill.speed,damage:skill.damage*f.character.power,knockback:skill.knockback,life:2.2,radius:14,color:f.character.accent,hit:false});this.effect(f.x+f.facing*34,f.y-62,"spark",f.character.accent,.25);return;}
+    const range=skill.range||110;
+    f.attack={kind:skill.kind,timer:0,duration:skill.kind==="burst" ? .48 : .35,activeStart:skill.kind==="burst" ? .15 : .06,activeEnd:.3,recovery:.18,damage:skill.damage*f.character.power,range,knockback:skill.knockback||250,hit:false,skill:index};
+    if(skill.kind==="dash")f.vx=f.facing*f.character.speed*1.8;
+    this.effect(f.x+f.facing*42,f.y-52,"spark",f.character.accent,.3);
+  }
+  resolveAttack(f) {
+    const a=f.attack,target=this.fighters[1-f.side];
+    if(a.hit||a.timer<a.activeStart||a.timer>a.activeEnd||target.hp<=0)return;
+    const horizontal=Math.abs(target.x-f.x);
+    const vertical=Math.abs((target.y-target.h/2)-(f.y-f.h/2));
+    if(horizontal>(a.range||90)||vertical>105)return;
+    if(a.kind==="burst"&&horizontal>(a.range||160))return;
+    this.hit(f,target,a.damage,a.knockback||200,a.kind);
+    a.hit=true;
+    this.effect((f.x+target.x)/2,FLOOR-80,"impact",target.character.accent,.35);
+  }
+  hit(attacker,target,baseDamage,knockback,kind) {
+    if(target.invulnerable>0)return;
+    const towardAttacker=Math.sign(attacker.x-target.x);
+    const shielded=target.shield>0;
+    const blocked=shielded||(target.guard&&target.facing===towardAttacker);
+    const armored=target.armorTimer>0;
+    let damage=baseDamage*Math.max(.5,1-.1*Math.max(0,attacker.combo-2));
+    if(blocked)damage*=shielded?Math.min(.35,target.character.guard):target.character.guard;
+    if(armored)damage*=.55;
+    target.hp=Math.max(0,target.hp-damage);
+    attacker.energy=Math.min(100,attacker.energy+(blocked?3:8));
+    attacker.combo++;attacker.comboTimer=1.35;
+    attacker.totalDamage+=damage;target.stun=armored ? 0 : blocked ? .06 : kind==="normal"&&knockback>350 ? .32 : .2;
+    if(!blocked&&!armored){target.vx=towardAttacker*knockback*(target.character.guard);if(knockback>350){target.vy=-220;target.grounded=false;}}
+    else if(armored)target.vx*=.35;
+    else target.vx=towardAttacker*80;
+    target.invulnerable=blocked ? .08 : .2;target.controlledFor+=target.stun;
+    if(target.controlledFor>=3){target.armorTimer=.6;target.controlledFor=0;this.effect(target.x,target.y-75,"shield","#fff",.6);}
+    if(this.mode==="training"&&attacker.side===0){this.trainingDamage=Math.round(damage);this.trainingCombo=attacker.combo;}
+    this.shake=.1;
+    if(target.hp<=0&&this.mode==="training"){target.hp=target.maxHp;target.invulnerable=1;target.x=700;}
+  }
+  updateProjectiles(dt) {
+    for(const p of this.projectiles) {
+      p.x+=p.vx*dt;p.life-=dt;
+      const target=this.fighters[1-p.side];
+      if(!p.hit&&target.hp>0&&Math.abs(p.x-target.x)<p.radius+28&&Math.abs(p.y-(target.y-target.h/2))<65) {
+        const owner=this.fighters[p.side];this.hit(owner,target,p.damage,p.knockback,"projectile");p.hit=true;p.life=0;this.effect(p.x,p.y,"impact",p.color,.3);
+      }
+    }
+    this.projectiles=this.projectiles.filter(p=>p.life>0&&p.x>-40&&p.x<W+40);
+  }
+  separateFighters() {
+    const [a,b]=this.fighters;
+    if(Math.abs(a.x-b.x)<53&&Math.abs(a.y-b.y)<90){const sign=a.x<b.x?-1:1,overlap=(53-Math.abs(a.x-b.x))/2;a.x=clamp(a.x+sign*overlap,65,W-65);b.x=clamp(b.x-sign*overlap,65,W-65);}
+  }
+  effect(x,y,type,color,life){this.effects.push({x,y,type,color,life,max:life});}
+  resetTraining(action) {
+    const a=this.fighters[0],d=this.fighters[1];
+    if(action==="reset"){a.x=310;d.x=690;a.y=d.y=FLOOR;a.vx=a.vy=d.vx=d.vy=0;}
+    if(action==="refill"){a.hp=a.maxHp;a.energy=100;d.hp=d.maxHp;}
+    if(action==="cooldowns")a.cooldowns=[0,0,0];
+    a.attack=null;a.stun=d.stun=0;a.recovery=0;this.projectiles=[];
+  }
+  finish(winner) {
+    this.finished=true;
+    if(this.network){this.onEnd({winner,training:false});return;}
+    this.onEnd({winner,training:false});
+  }
+  handleKnockout() {
+    if(this.mode==="training")return;
+    const a=this.fighters[0].hp<=0,b=this.fighters[1].hp<=0;
+    if(!a&&!b)return;
+    if(this.mode!=="teams"){this.finish(a&&b?-1:a?1:0);return;}
+    this.paused=true;this.onRound({winner:a&&b?-1:a?1:0});
+    if(a)this.playerIndex++;
+    if(b)this.enemyIndex++;
+    if(this.playerIndex>=this.playerTeam.length||this.enemyIndex>=this.enemyTeam.length){this.paused=false;this.finish(this.playerIndex>=this.playerTeam.length?(this.enemyIndex>=this.enemyTeam.length?-1:1):0);return;}
+    const winner=a&&!b?this.fighters[1]:b&&!a?this.fighters[0]:null,survivorId=winner?.character.id,survivorSide=winner?.side;
+    this.fighters=[new Fighter(this.playerTeam[this.playerIndex],0,310),new Fighter(this.enemyTeam[this.enemyIndex],1,690)];
+    if(winner){const survivor=this.fighters[survivorSide];survivor.hp=Math.min(survivor.maxHp,Math.max(1,winner.hp)+15);survivor.energy=winner.energy;survivor.character=fighterById(survivorId);}
+    this.projectiles=[];this.ai=new FighterAI(this.difficulty);this.timer=110;this.paused=false;
+  }
+  pause(){this.paused=true;}
+  resume(){this.paused=false;this.lastFrame=0;}
+  restart() {
+    this.playerIndex=0;this.enemyIndex=0;this.timer=this.mode==="training"?Infinity:110;this.elapsed=0;this.finished=false;this.paused=false;this.projectiles=[];
+    this.fighters=[new Fighter(this.playerTeam[0],0,310),new Fighter(this.enemyTeam[0],1,690)];
+    if(this.mode==="training"){this.fighters[1].character={...this.fighters[1].character,name:"訓練木樁",icon:"🎯",color:"#c8ccd8",accent:"#f9d66b",hp:99999,speed:0,jump:0,power:0,guard:0,skills:[]};this.fighters[1].maxHp=99999;this.fighters[1].hp=99999;}
+    this.ai=new FighterAI(this.difficulty);this.lastFrame=0;this.accumulator=0;
+  }
+  stop(){this.active=false;cancelAnimationFrame(this.raf);}
+  render() {
+    const c=this.ctx;c.save();if(this.shake>0)c.translate((Math.random()-.5)*8,(Math.random()-.5)*4);
+    this.drawStage(c);this.drawHud(c);this.drawProjectiles(c);this.drawEffects(c);this.fighters.forEach(f=>this.drawFighter(c,f));c.restore();
+  }
+  drawStage(c) {
+    const g=c.createLinearGradient(0,0,0,H);g.addColorStop(0,"#202139");g.addColorStop(.58,"#343047");g.addColorStop(1,"#171925");c.fillStyle=g;c.fillRect(0,0,W,H);
+    c.fillStyle="#fff";for(let i=0;i<35;i++){const x=(i*173+31)%W,y=(i*67+19)%235;c.globalAlpha=.18+(i%3)*.1;c.fillRect(x,y,2,2);}c.globalAlpha=1;
+    const moon=c.createRadialGradient(500,145,5,500,145,145);moon.addColorStop(0,"#f9d66b25");moon.addColorStop(1,"#f9d66b00");c.fillStyle=moon;c.fillRect(340,0,320,300);c.beginPath();c.arc(500,145,74,0,Math.PI*2);c.fillStyle="#f8d77a10";c.fill();
+    for(let i=0;i<12;i++){const x=i*93-18,h=92+(i*53)%110;c.fillStyle=i%2?"#27283d":"#222439";c.fillRect(x,FLOOR-h,72,h);c.fillStyle="#f9d66b2b";for(let j=0;j<4;j++)for(let k=0;k<Math.floor(h/27);k++)c.fillRect(x+12+j*14,FLOOR-h+12+k*22,4,8);}
+    c.fillStyle="#1d2032";c.fillRect(0,FLOOR,W,H-FLOOR);
+    c.strokeStyle="#f96b9355";c.lineWidth=2;c.beginPath();c.moveTo(0,FLOOR);c.lineTo(W,FLOOR);c.stroke();
+    for(let i=0;i<20;i++){c.strokeStyle=i%2?"#5ce0d31c":"#ff67851a";c.beginPath();c.moveTo(i*60,FLOOR);c.lineTo(i*60-160,H);c.stroke();}
+    c.fillStyle="#f9d66b";c.globalAlpha=.65;c.fillRect(0,FLOOR,W,2);c.globalAlpha=1;
+    c.fillStyle="#a5a6b22a";c.fillRect(0,H-15,W,15);
+  }
+  drawHud(c) {
+    const [a,b]=this.fighters;
+    this.drawHealth(c,55,34,385,a,true);this.drawHealth(c,560,34,385,b,false);
+    c.textAlign="center";c.fillStyle="#f9d66b";c.font="700 23px 'DM Mono',monospace";
+    c.fillText(this.timer===Infinity?"∞":String(Math.ceil(this.timer)).padStart(3,"0"),500,62);
+    c.font="10px 'DM Mono',monospace";c.fillStyle="#c4c3ce";c.fillText(this.mode==="training"?"TRAINING":this.mode==="teams"?`ROUND ${Math.min(this.playerIndex,this.enemyIndex)+1}`:"ROUND 01",500,79);
+  }
+  drawHealth(c,x,y,width,f,left) {
+    const char=f.character;c.textAlign=left?"left":"right";c.font="700 14px 'Nunito Sans',sans-serif";c.fillStyle="#f4f3ef";c.fillText(`${char.icon} ${char.name}`,left?x:x+width,y+19);
+    c.font="10px 'DM Mono',monospace";c.fillStyle=char.accent;c.fillText(`${Math.ceil(f.hp)} / ${f.maxHp}`,left?x:x+width,y+34);
+    const bx=left?x:x+width-275,bw=275;c.fillStyle="#10121dbb";c.fillRect(bx,y+40,bw,13);c.fillStyle=left?"#ff5e7d":"#73e4d4";c.fillRect(left?bx:bx+bw-bw*clamp(f.hp/f.maxHp,0,1),y+40,bw*clamp(f.hp/f.maxHp,0,1),13);
+    c.strokeStyle="#fff5";c.strokeRect(bx,y+40,bw,13);
+    c.fillStyle="#10121dbb";c.fillRect(bx,y+57,bw,6);c.fillStyle="#f9d66b";c.fillRect(bx,y+57,bw*clamp(f.energy/100,0,1),6);
+    for(let i=0;i<3;i++){const skill=char.skills[i];if(!skill)continue;const sx=left?x+i*39:x+width-24-i*39,sy=y+75;c.fillStyle=f.cooldowns[i]>0?"#393c4c":"#292c40";c.fillRect(sx,sy,29,18);c.strokeStyle=f.cooldowns[i]>0?"#77788b":char.accent;c.strokeRect(sx,sy,29,18);c.textAlign="center";c.font="9px 'DM Mono',monospace";c.fillStyle=f.cooldowns[i]>0?"#999":"#fff";c.fillText(["J","K","L"][i],sx+14.5,sy+12);if(f.cooldowns[i]>0)c.fillText(f.cooldowns[i].toFixed(0),sx+14.5,sy+29);}
+    c.textAlign=left?"left":"right";c.fillStyle="#f9d66b";c.font="900 22px 'DM Mono',monospace";
+    if(f.combo>1)c.fillText(`${f.combo} HIT`,left?x:x+width,y+126);
+    c.fillStyle="#c7c7d4";c.font="9px 'DM Mono',monospace";c.fillText(`DMG ${Math.floor(f.totalDamage)}`,left?x:x+width,y+143);
+  }
+  drawFighter(c,f) {
+    const bob=f.grounded?Math.sin(this.elapsed*8+f.side)*2:0,top=f.y-f.h+bob,x=f.x;
+    c.save();c.translate(x,0);c.scale(f.facing,1);c.globalAlpha=f.invulnerable>0&&Math.floor(this.elapsed*24)%2===0 ? .45 : 1;
+    c.fillStyle="#0006";c.beginPath();c.ellipse(0,FLOOR+7,34,9,0,0,Math.PI*2);c.fill();
+    if(f.guard||f.shield>0){c.strokeStyle=f.shield>0?f.character.accent:"#9ce8ff";c.lineWidth=3;c.globalAlpha=.7;c.beginPath();c.arc(0,top+55,47,-1.3,1.3);c.stroke();c.globalAlpha=1;}
+    c.fillStyle="#242337";c.beginPath();c.roundRect(-17,top+74,15,30,7);c.roundRect(2,top+74,15,30,7);c.fill();
+    c.fillStyle=f.character.color;c.beginPath();c.roundRect(-25,top+38,50,52,16);c.fill();
+    c.fillStyle=f.character.accent;c.globalAlpha=.85;c.fillRect(-18,top+59,36,5);c.globalAlpha=1;
+    c.fillStyle=f.character.color;c.beginPath();c.arc(0,top+24,26,0,Math.PI*2);c.fill();
+    c.strokeStyle="#242337";c.lineWidth=2;c.stroke();
+    c.font="30px system-ui";c.textAlign="center";c.textBaseline="middle";c.fillText(f.character.icon,0,top+25);
+    c.fillStyle="#29283a";c.beginPath();c.roundRect(14,top+47,27,9,5);c.fill();
+    if(f.attack&&f.attack.timer>=f.attack.activeStart&&f.attack.timer<=f.attack.activeEnd){c.globalAlpha=.35;c.fillStyle=f.character.accent;c.beginPath();c.ellipse(48,top+51,f.attack.range*.45,30,-.2,0,Math.PI*2);c.fill();c.globalAlpha=1;}
+    c.restore();
+    if(f.stun>0){c.fillStyle="#f9d66b";c.font="20px sans-serif";c.textAlign="center";c.fillText("✦",x,FLOOR-f.h-10);}
+  }
+  drawProjectiles(c){for(const p of this.projectiles){c.save();c.shadowBlur=18;c.shadowColor=p.color;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.radius,0,Math.PI*2);c.fill();c.fillStyle="#fff";c.beginPath();c.arc(p.x-p.vx/Math.abs(p.vx)*4,p.y-4,4,0,Math.PI*2);c.fill();c.restore();}}
+  drawEffects(c){for(const f of this.effects){const t=1-f.life/f.max;c.globalAlpha=Math.max(0,1-t);c.strokeStyle=f.color;c.lineWidth=3;c.beginPath();c.arc(f.x,f.y,12+t*55,0,Math.PI*2);c.stroke();if(f.type==="impact"){c.font="bold 20px sans-serif";c.fillStyle=f.color;c.fillText("✦",f.x-7,f.y-10);}c.globalAlpha=1;}}
+}

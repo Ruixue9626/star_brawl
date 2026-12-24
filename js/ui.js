@@ -1,0 +1,185 @@
+import {fighters} from "./characters.js";
+import {Game} from "./game.js";
+import {Multiplayer} from "./multiplayer.js";
+
+const $=selector=>document.querySelector(selector);
+const screens=["home","select","battle","online","settings","help"];
+const modeNames={duel:"1V1 ARCADE",teams:"3V3 SURVIVAL",training:"TRAINING"};
+const modeTitles={duel:"選擇 1v1 對戰角色",teams:"組成你的三人隊伍",training:"挑選訓練角色"};
+
+export class GameUI {
+  constructor(controls) {
+    this.controls=controls;this.mode="duel";this.selected=[];this.pickSide=0;this.difficulty="normal";this.game=null;this.online=null;this.onlineSelection=[];
+    this.toastTimer=0;this.bind();this.renderKeySettings();this.renderTouch();
+    this.controls.onPause=()=>{if(this.game&&!this.game.finished&&$("#battle-screen").classList.contains("hidden")===false)this.togglePause();};
+    this.controls.onChange=message=>{this.renderKeySettings();if(message)this.toast(message);};
+    this.setTouchSettings();
+  }
+  bind() {
+    document.addEventListener("click",e=>{
+      const mode=e.target.closest("[data-mode]");if(mode){this.openSelect(mode.dataset.mode);return;}
+      const screen=e.target.closest("[data-screen]");if(screen){this.show(screen.dataset.screen);if(screen.dataset.screen==="settings")this.renderKeySettings();return;}
+      const home=e.target.closest("[data-home]");if(home){e.preventDefault();this.home();return;}
+      const action=e.target.closest("[data-action]")?.dataset.action;if(action){this.action(action);return;}
+      const training=e.target.closest("[data-training]")?.dataset.training;if(training){this.game?.resetTraining(training);return;}
+      const online=e.target.closest("[data-online]")?.dataset.online;if(online){this.onlineAction(online);return;}
+      const bind=e.target.closest("[data-bind]");if(bind){this.controls.beginCapture(bind.dataset.bind,bind);return;}
+      const fighter=e.target.closest("[data-fighter]");if(fighter){this.selectFighter(fighter.dataset.fighter);return;}
+      const pick=e.target.closest("[data-pick-side]");if(pick){this.pickSide=Number(pick.dataset.pickSide);this.renderSelect();return;}
+      if(e.target.closest("[data-room-ready]")){this.online?.ready(!this.localReady);return;}
+      if(e.target.closest("[data-room-start]")){this.online?.start();return;}
+      if(e.target.closest("[data-copy-code]"))navigator.clipboard?.writeText(this.online?.code||"").then(()=>this.toast("房間碼已複製")).catch(()=>this.toast(`房間碼：${this.online?.code||""}`));
+    });
+    $("#touch-size").addEventListener("input",e=>{this.saveTouchSetting("size",e.target.value);$("#touch-size-value").textContent=`${e.target.value}%`;this.setTouchSettings();});
+    $("#touch-opacity").addEventListener("input",e=>{this.saveTouchSetting("opacity",e.target.value);$("#touch-opacity-value").textContent=`${e.target.value}%`;this.setTouchSettings();});
+    $("#online-mode").addEventListener("change",()=>{});
+    window.addEventListener("beforeunload",()=>this.online?.leave());
+  }
+  show(name) {for(const screen of screens)$(`#${screen}-screen`).classList.toggle("hidden",screen!==name);}
+  home() {this.game?.stop();this.game=null;this.online?.leave();this.online=null;this.onlineSelection=[];$("#pause-overlay").classList.add("hidden");$("#result-overlay").classList.add("hidden");this.show("home");}
+  openSelect(mode) {this.mode=mode;this.selected=[];this.pickSide=0;this.show("select");$("#select-title").textContent=modeTitles[mode];$("#select-step").textContent=mode==="duel"?"01 / 02":mode==="teams"?"TEAM / 03":"TRAIN / 01";this.renderSelect();}
+  selectFighter(id) {
+    if(this.mode==="training"){this.selected=[id];}
+    else if(this.mode==="teams"){this.selected=this.selected.includes(id)?this.selected.filter(x=>x!==id):this.selected.length<3?[...this.selected,id]:this.selected;}
+    else {this.selected[this.pickSide]=id;if(this.pickSide===0)this.pickSide=1;}
+    this.renderSelect();
+  }
+  renderSelect() {
+    const root=$("#character-select");root.innerHTML="";
+    for(const f of fighters) {
+      const slot=this.mode==="duel"?this.selected.indexOf(f.id):this.selected.indexOf(f.id);
+      const card=document.createElement("button");card.className=`fighter-card${slot>=0?" selected":""}`;card.dataset.fighter=f.id;
+      const mark=this.mode==="duel"&&slot>=0?`P${slot+1} SELECTED`:slot>=0?`TEAM ${slot+1}`:"";
+      card.innerHTML=`<span class="role">${f.role}</span><span class="picked-mark">${mark}</span><span class="fighter-icon">${f.icon}</span><h3>${f.name}</h3><p>生命 ${f.hp} · 速度 ${Math.round(f.speed/10)}</p>`;
+      root.append(card);
+    }
+    const footer=$("#select-footer");
+    const need=this.mode==="teams"?3:this.mode==="duel"?2:1,ready=this.selected.length>=need;
+    const slotControls=this.mode==="duel"?`<span class="selection-hint">依序選擇雙方角色：</span><button class="secondary-button" data-pick-side="0">P1 ${this.selected[0]?`✓ ${this.nameOf(this.selected[0])}`:"選角色"}</button><button class="secondary-button" data-pick-side="1">CPU ${this.selected[1]?`✓ ${this.nameOf(this.selected[1])}`:"選角色"}</button>`:
+      `<span class="selection-hint">${this.mode==="teams"?`已選 ${this.selected.length} / 3 名隊員`:"選擇木樁訓練角色"}</span>`;
+    const difficulty=this.mode!=="training"?`<label class="selection-hint">CPU 難度<select class="difficulty-select" id="difficulty"><option value="easy">簡單</option><option value="normal" selected>普通</option><option value="hard">困難</option></select></label>`:"";
+    footer.innerHTML=`<div>${slotControls}${difficulty}</div><button class="primary-button" data-action="confirm-select" ${ready?"":"disabled"}>進入戰鬥　→</button>`;
+    const button=footer.querySelector("[data-action=confirm-select]");button.style.opacity=ready?"1":".45";button.style.cursor=ready?"pointer":"not-allowed";
+  }
+  nameOf(id){return fighters.find(f=>f.id===id)?.name||id;}
+  selectedTeams() {
+    if(this.mode==="teams") {
+      const enemy=fighters.map(f=>f.id).filter(id=>!this.selected.includes(id)).slice(0,3);
+      while(enemy.length<3)enemy.push(fighters.find(f=>!enemy.includes(f.id))?.id||"milk");
+      return {playerTeam:this.selected,enemyTeam:enemy};
+    }
+    if(this.mode==="training")return {playerTeam:[this.selected[0]],enemyTeam:["milk"]};
+    return {playerTeam:[this.selected[0]],enemyTeam:[this.selected[1]]};
+  }
+  action(action) {
+    if(action==="confirm-select") {
+      const needed=this.mode==="teams"?3:this.mode==="duel"?2:1;if(this.selected.length<needed)return;
+      this.difficulty=$("#difficulty")?.value||"normal";this.startBattle({mode:this.mode,...this.selectedTeams()});return;
+    }
+    if(action==="pause")this.togglePause();
+    if(action==="resume"){this.game?.resume();$("#pause-overlay").classList.add("hidden");}
+    if(action==="restart"||action==="rematch"){
+      if(this.online&&this.game){this.online.restart();this.toast("已提出重新開始，等待對手同意。");$("#result-copy").textContent="已提出重新開始，等待對手同意。";}
+      else {this.game?.restart();$("#result-overlay").classList.add("hidden");$("#pause-overlay").classList.add("hidden");}
+    }
+    if(action==="reset-keys"){this.controls.reset();this.renderKeySettings();this.toast("已恢復預設按鍵");}
+  }
+  startBattle(config,network=null) {
+    this.game?.stop();this.game=null;
+    this.show("battle");$("#pause-overlay").classList.add("hidden");$("#result-overlay").classList.add("hidden");
+    $("#battle-mode-label").textContent=modeNames[config.mode];$("#training-tools").classList.toggle("hidden",config.mode!=="training");
+    $("#battle-hint").classList.toggle("hidden",Boolean(network));this.buildTouch();
+    this.game=new Game({canvas:$("#arena"),config,controls:this.controls,difficulty:this.difficulty,network,onEnd:result=>this.showResult(result),onRound:result=>this.toast(result.winner===-1?"雙方同時淘汰，下一組上場！":`${result.winner===0?"我方":"對手"}勝出，下一組上場！`),onTraining:stats=>{const el=$("#training-stats");if(el)el.textContent=`單次 ${stats.damage}　COMBO ${stats.combo}　總傷害 ${Math.floor(stats.total)}`;}});
+  }
+  showResult({winner}) {
+    const localWinner=this.online&&winner!==-1?winner===this.game.localSide:!this.online&&winner===0;
+    $("#result-title").textContent=winner===-1?"平手！":localWinner?"勝利！":"敗北…";
+    $("#result-copy").textContent=this.game.mode==="training"?"訓練繼續中，重置木樁即可再次練習。":winner===-1?"雙方同時倒下。再來一場！":localWinner?"奶味十足！你贏得這場對戰。":"這次差一點！調整策略再挑戰。";
+    $("#result-overlay").classList.remove("hidden");
+  }
+  togglePause(){if(!this.game||this.game.finished)return;if(this.game.paused){this.game.resume();this.online?.setPaused(false);$("#pause-overlay").classList.add("hidden");}else{this.game.pause();this.online?.setPaused(true);$("#pause-overlay").classList.remove("hidden");}}
+  renderKeySettings() {
+    $("#key-bindings").innerHTML=this.controls.rows().map(r=>`<div class="key-row"><span>${r.label}</span><button data-bind="${r.action}">${r.key}</button></div>`).join("");
+  }
+  buildTouch() {
+    const root=$("#touch-controls");root.innerHTML=`<div class="touch-group" data-touch-group="left"><button class="touch-button" data-touch="left">◀</button><button class="touch-button" data-touch="right">▶</button><button class="touch-button" data-touch="jump">跳</button></div><div class="touch-group right" data-touch-group="right"><button class="touch-button" data-touch="guard">防</button><button class="touch-button attack" data-touch="attack">攻</button><button class="touch-button skill" data-touch="skill1">J</button><button class="touch-button skill" data-touch="skill2">K</button><button class="touch-button skill" data-touch="skill3">L</button></div>`;
+    let active=null;
+    root.querySelectorAll("[data-touch]").forEach(button=>{
+      button.addEventListener("pointerdown",e=>{e.preventDefault();button.setPointerCapture(e.pointerId);const r=button.getBoundingClientRect();active={button,x:e.clientX,y:e.clientY,offsetX:e.clientX-r.left,offsetY:e.clientY-r.top,moved:false};button.classList.add("active");this.controls.touch(button.dataset.touch,true);});
+      button.addEventListener("pointermove",e=>{
+        if(!active||active.button!==button)return;
+        const dx=e.clientX-active.x,dy=e.clientY-active.y;
+        if(Math.abs(dx)+Math.abs(dy)>12){
+          if(!active.moved){active.moved=true;this.controls.touch(button.dataset.touch,false);button.classList.remove("active");root.append(button);}
+          const box=root.getBoundingClientRect(),r=button.getBoundingClientRect();
+          const left=Math.max(0,Math.min(box.width-r.width,e.clientX-box.left-active.offsetX));
+          const top=Math.max(0,Math.min(box.height-r.height,e.clientY-box.top-active.offsetY));
+          button.style.position="absolute";button.style.left=`${left/box.width*100}%`;button.style.top=`${top/box.height*100}%`;button.style.right="auto";button.style.bottom="auto";
+          localStorage.setItem(`milk-brawl-touch-button-${button.dataset.touch}`,JSON.stringify({left:button.style.left,top:button.style.top}));
+        }
+      });
+      const up=e=>{if(!active||active.button!==button)return;this.controls.touch(button.dataset.touch,false);button.classList.remove("active");active=null;};button.addEventListener("pointerup",up);button.addEventListener("pointercancel",up);
+    });
+    for(const button of [...root.querySelectorAll("[data-touch]")]){try{const pos=JSON.parse(localStorage.getItem(`milk-brawl-touch-button-${button.dataset.touch}`)||"null");if(pos){root.append(button);button.style.position="absolute";button.style.left=pos.left;button.style.top=pos.top;button.style.right="auto";button.style.bottom="auto";}}catch{}}
+    this.setTouchSettings();
+  }
+  renderTouch(){this.buildTouch();}
+  saveTouchSetting(name,value){try{const data=JSON.parse(localStorage.getItem("milk-brawl-touch-settings")||"{}");data[name]=Number(value);localStorage.setItem("milk-brawl-touch-settings",JSON.stringify(data));}catch{}}
+  setTouchSettings(){
+    let data={};try{data=JSON.parse(localStorage.getItem("milk-brawl-touch-settings")||"{}");}catch{}
+    const size=data.size||100,opacity=data.opacity||72;
+    $("#touch-size").value=size;$("#touch-size-value").textContent=`${size}%`;$("#touch-opacity").value=opacity;$("#touch-opacity-value").textContent=`${opacity}%`;
+    $("#touch-controls").style.setProperty("--touch-size",`${size/100}`);$("#touch-controls").style.setProperty("--touch-opacity",`${opacity/100}`);
+    $("#touch-controls").querySelectorAll(".touch-button").forEach(button=>{button.style.width=`${58*size/100}px`;button.style.height=`${58*size/100}px`;button.style.opacity=opacity/100;if(button.classList.contains("skill")){button.style.width=`${47*size/100}px`;button.style.height=`${47*size/100}px`;}});
+  }
+  toast(text){const box=$("#toast");box.textContent=text;box.classList.remove("hidden");clearTimeout(this.toastTimer);this.toastTimer=setTimeout(()=>box.classList.add("hidden"),2200);}
+  ensureOnline(){
+    if(this.online)return this.online;
+    this.online=new Multiplayer(text=>{$("#online-status").textContent=text;});
+    this.online.on("room",room=>this.renderRoom(room.players));
+    this.online.on("players",data=>this.renderRoom(data.players));
+    this.online.on("error",()=>{});
+    this.online.on("started",data=>{
+      const mine=data.lineup[this.online.side],enemy=data.lineup[1-this.online.side];
+      this.difficulty="normal";this.startBattle({mode:data.mode,playerTeam:mine,enemyTeam:enemy,localSide:this.online.side},this.online);
+    });
+    this.online.on("restart",()=>{this.game?.restart();$("#result-overlay").classList.add("hidden");$("#pause-overlay").classList.add("hidden");});
+    this.online.on("pause",data=>{if(data.side===this.online.side||!this.game)return;if(data.value){this.game.pause();$("#pause-overlay").classList.remove("hidden");}else{this.game.resume();$("#pause-overlay").classList.add("hidden");}});
+    this.online.on("disconnected",()=>{
+      if(!$("#online-screen").classList.contains("hidden"))$("#room-panel").classList.add("hidden");
+      if(this.game&&!this.game.finished&&this.online){this.game.pause();this.game.finished=true;$("#result-title").textContent="好友已離線";$("#result-copy").textContent="連線中斷，對戰已結束。";$("#result-overlay [data-action=rematch]").classList.add("hidden");$("#result-overlay").classList.remove("hidden");}
+    });
+    return this.online;
+  }
+  async onlineAction(action) {
+    const network=this.ensureOnline();
+    try {
+      this.onlineSelection=[];
+      if(action==="create")await network.create($("#online-mode").value);
+      else {const code=$("#room-code-input").value.trim();if(!/^\d{6}$/.test(code)){this.toast("請輸入六位數房間碼");return;}await network.join(code);}
+    } catch(error){$("#online-status").textContent=error.message;return;}
+  }
+  renderRoom(players) {
+    const panel=$("#room-panel");panel.classList.remove("hidden");
+    const local=players.find(p=>p.side===this.online.side);this.localReady=!!local?.ready;
+    const labels=players.map((p,i)=>`<span class="room-player${p.ready?" ready":""}">P${i+1} ${p.ready?"● 已準備":"○ 等待中"}<small>${p.characters.map(id=>this.nameOf(id)).join("、")||"尚未選角"}</small></span>`).join("");
+    const readyText=this.localReady?"取消準備":"準備完成";
+    const host=this.online.side===0,full=players.length===2,allReady=full&&players.every(p=>p.ready);
+    const slots=this.online.mode==="teams"?3:1;
+    panel.innerHTML=`<div class="eyebrow">ROOM CODE</div><button class="room-code" data-copy-code>${this.online.code} ⧉</button><div class="room-players">${labels||"等待玩家加入…"}</div>
+      <label class="selection-hint">選擇${slots===3?"三名隊員":"出戰角色"}
+      <select id="room-character" ${slots===3?"multiple size=5":""}>${fighters.map(f=>`<option value="${f.id}">${f.icon} ${f.name} · ${f.role}</option>`).join("")}</select></label>
+      <div><button class="secondary-button" data-room-ready>${readyText}</button>${host?`<button class="primary-button" data-room-start ${allReady?"":"disabled"} style="opacity:${allReady?1:.45}">開始對戰 →</button>`:""}</div>
+      ${!full?"<p>等待好友輸入房間碼加入…</p>":""}`;
+    const select=panel.querySelector("#room-character");
+    if(slots===1){select.value=this.onlineSelection[0]||fighters[0].id;}
+    if(slots===3)for(const option of select.options)option.selected=this.onlineSelection.includes(option.value);
+    select.addEventListener("change",()=>{
+      const values=slots===1?[select.value]:[...select.selectedOptions].map(o=>o.value).slice(0,3);
+      if(values.length!==slots){this.toast(`請選擇${slots}名不同角色`);return;}
+      this.onlineSelection=values;
+      try{this.online.setCharacters(values);}catch(error){this.toast(error.message);}
+    });
+    if(!this.onlineSelection.length){this.onlineSelection=slots===1?[fighters[0].id]:fighters.slice(0,3).map(f=>f.id);try{this.online.setCharacters(this.onlineSelection);}catch{}}
+  }
+}
