@@ -123,7 +123,10 @@ export class GameUI {
     try {await window.screen.orientation.lock("landscape");}
     catch {this.updateOrientationNotice();}
   }
-  isMobile() {return navigator.maxTouchPoints>0||window.matchMedia("(max-width: 850px)").matches;}
+  isMobile() {
+    return navigator.maxTouchPoints>0||"ontouchstart" in window||
+      window.matchMedia("(any-pointer: coarse)").matches||window.matchMedia("(max-width: 850px)").matches;
+  }
   updateOrientationNotice() {
     const portrait=window.matchMedia("(orientation: portrait)").matches;
     document.body.classList.toggle("touch-device",Boolean(this.game&&this.isMobile()));
