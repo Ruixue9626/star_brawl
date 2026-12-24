@@ -10,6 +10,7 @@ const modeTitles={duel:"選擇 1v1 對戰角色",teams:"組成你的三人隊伍
 export class GameUI {
   constructor(controls) {
     this.controls=controls;this.mode="duel";this.selected=[];this.pickSide=0;this.difficulty="normal";this.game=null;this.online=null;this.onlineSelection=[];
+    try {this.touchControlsVisible=localStorage.getItem("milk-brawl-touch-visible")!=="false";}catch {this.touchControlsVisible=true;}
     this.toastTimer=0;this.orientationPaused=false;this.bind();this.renderKeySettings();this.renderTouch();
     this.controls.onPause=()=>{if(this.game&&!this.game.finished&&$("#battle-screen").classList.contains("hidden")===false)this.togglePause();};
     this.controls.onChange=message=>{this.renderKeySettings();if(message)this.toast(message);};
@@ -92,6 +93,7 @@ export class GameUI {
     }
     if(action==="pause")this.togglePause();
     if(action==="resume"){this.game?.resume();$("#pause-overlay").classList.add("hidden");}
+    if(action==="toggle-touch-controls"){this.setTouchControlsVisible(!this.touchControlsVisible);return;}
     if(action==="fullscreen"){this.toggleFullscreen();return;}
     if(action==="orientation-fullscreen"){this.enterFullscreen();return;}
     if(action==="restart"||action==="rematch"){
@@ -125,10 +127,23 @@ export class GameUI {
   updateOrientationNotice() {
     const portrait=window.matchMedia("(orientation: portrait)").matches;
     document.body.classList.toggle("touch-device",Boolean(this.game&&this.isMobile()));
+    this.updateTouchToggle();
     const needsRotate=Boolean(this.game&&this.isMobile()&&portrait);
     document.body.classList.toggle("mobile-portrait",needsRotate);
     if(needsRotate&&this.game&&!this.game.paused&&!this.game.finished){this.game.pause();this.orientationPaused=true;}
     else if(!needsRotate&&this.orientationPaused){this.orientationPaused=false;this.game?.resume();}
+  }
+  setTouchControlsVisible(visible) {
+    this.touchControlsVisible=visible;
+    try {localStorage.setItem("milk-brawl-touch-visible",String(visible));}
+    catch {this.toast("無法儲存觸控按鈕設定。");}
+    this.updateTouchToggle();
+    if(!visible)this.controls.clearTouch();
+  }
+  updateTouchToggle() {
+    const root=$("#touch-controls"),button=$("[data-action=toggle-touch-controls]");
+    if(root)root.classList.toggle("hidden",!this.touchControlsVisible);
+    if(button){button.textContent=this.touchControlsVisible?"觸控：顯示":"觸控：隱藏";button.setAttribute("aria-pressed",String(this.touchControlsVisible));}
   }
   updateFullscreenButton() {
     const active=Boolean(document.fullscreenElement);
@@ -178,6 +193,7 @@ export class GameUI {
     });
     for(const button of [...root.querySelectorAll("[data-touch]")]){try{const pos=JSON.parse(localStorage.getItem(`milk-brawl-touch-button-${button.dataset.touch}`)||"null");if(pos){root.append(button);button.style.position="absolute";button.style.left=pos.left;button.style.top=pos.top;button.style.right="auto";button.style.bottom="auto";}}catch{}}
     this.setTouchSettings();
+    this.updateTouchToggle();
   }
   renderTouch(){this.buildTouch();}
   saveTouchSetting(name,value){try{const data=JSON.parse(localStorage.getItem("milk-brawl-touch-settings")||"{}");data[name]=Number(value);localStorage.setItem("milk-brawl-touch-settings",JSON.stringify(data));}catch{}}

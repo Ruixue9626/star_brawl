@@ -8,6 +8,10 @@ body.touch-device .touch-controls {
   display: block;
 }
 
+body:not(.touch-device) .touch-toggle-button {
+  display: none;
+}
+
 .battle-actions {
   display: flex;
   align-items: center;

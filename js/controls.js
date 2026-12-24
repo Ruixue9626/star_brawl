@@ -51,6 +51,7 @@ export class Controls {
       this.touchHeld.add(action);
     } else this.touchHeld.delete(action);
   }
+  clearTouch() {this.touchHeld.clear();}
   clearPressed() {this.pressed.clear();for(const k of [...this.touchHeld])if(k.endsWith(":pressed"))this.touchHeld.delete(k);}
   save() {localStorage.setItem("milk-brawl-keys",JSON.stringify(this.bindings));}
   reset() {this.bindings={...DEFAULT_KEYS};this.save();}
