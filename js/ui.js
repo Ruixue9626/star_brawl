@@ -163,8 +163,8 @@ export class GameUI {
     const root=$("#touch-controls"),button=$("[data-action=toggle-touch-lock]");
     if(root){root.classList.toggle("layout-locked",this.touchControlsLocked);root.classList.toggle("layout-unlocked",!this.touchControlsLocked);}
     if(button){
-      button.textContent=this.touchControlsLocked?"🔒 鎖定":"🔓 編輯";
-      button.setAttribute("aria-label",this.touchControlsLocked?"解鎖觸控按鈕位置":"鎖定觸控按鈕位置");
+      button.textContent=this.touchControlsLocked?"🔒 已鎖定":"🔓 編輯中";
+      button.setAttribute("aria-label",this.touchControlsLocked?"目前已鎖定；點擊解鎖按鈕排版":"目前可拖曳；點擊鎖定按鈕位置");
       button.setAttribute("aria-pressed",String(this.touchControlsLocked));
       button.title=this.touchControlsLocked?"解鎖後可拖曳調整按鈕":"鎖定按鈕位置，避免遊玩時誤拖";
     }

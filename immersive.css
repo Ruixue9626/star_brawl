@@ -95,6 +95,16 @@ body:not(.touch-device) .touch-toggle-button {
   border-style: dashed;
 }
 
+.touch-lock-button[aria-pressed="true"] {
+  border-color: #73e4d4;
+  color: #73e4d4;
+}
+
+.touch-lock-button[aria-pressed="false"] {
+  border-color: var(--yellow);
+  color: var(--yellow);
+}
+
 body.mobile-portrait .orientation-overlay {
   display: grid;
 }
