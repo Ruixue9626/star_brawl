@@ -14,6 +14,10 @@ export class GameUI {
     this.controls.onPause=()=>{if(this.game&&!this.game.finished&&$("#battle-screen").classList.contains("hidden")===false)this.togglePause();};
     this.controls.onChange=message=>{this.renderKeySettings();if(message)this.toast(message);};
     this.setTouchSettings();
+    document.addEventListener("fullscreenchange",()=>this.updateFullscreenButton());
+    window.addEventListener("resize",()=>this.updateOrientationNotice());
+    window.addEventListener("orientationchange",()=>this.updateOrientationNotice());
+    window.screen?.orientation?.addEventListener?.("change",()=>this.updateOrientationNotice());
   }
   bind() {
     document.addEventListener("click",e=>{
@@ -35,8 +39,18 @@ export class GameUI {
     $("#online-mode").addEventListener("change",()=>{});
     window.addEventListener("beforeunload",()=>this.online?.leave());
   }
-  show(name) {for(const screen of screens)$(`#${screen}-screen`).classList.toggle("hidden",screen!==name);}
-  home() {this.game?.stop();this.game=null;this.online?.leave();this.online=null;this.onlineSelection=[];$("#pause-overlay").classList.add("hidden");$("#result-overlay").classList.add("hidden");this.show("home");}
+  show(name) {
+    for(const screen of screens)$(`#${screen}-screen`).classList.toggle("hidden",screen!==name);
+    document.body.classList.toggle("game-active",name==="battle");
+    if(name!=="battle")document.body.classList.remove("mobile-portrait");
+    else this.updateOrientationNotice();
+  }
+  home() {
+    this.game?.stop();this.game=null;this.online?.leave();this.online=null;this.onlineSelection=[];
+    if(document.fullscreenElement)document.exitFullscreen().catch(()=>this.toast("無法離開全螢幕，請使用瀏覽器控制項。"));
+    window.screen?.orientation?.unlock?.();
+    $("#pause-overlay").classList.add("hidden");$("#result-overlay").classList.add("hidden");this.show("home");
+  }
   openSelect(mode) {this.mode=mode;this.selected=[];this.pickSide=0;this.show("select");$("#select-title").textContent=modeTitles[mode];$("#select-step").textContent=mode==="duel"?"01 / 02":mode==="teams"?"TEAM / 03":"TRAIN / 01";this.renderSelect();}
   selectFighter(id) {
     if(this.mode==="training"){this.selected=[id];}
@@ -78,11 +92,41 @@ export class GameUI {
     }
     if(action==="pause")this.togglePause();
     if(action==="resume"){this.game?.resume();$("#pause-overlay").classList.add("hidden");}
+    if(action==="fullscreen"){this.toggleFullscreen();return;}
     if(action==="restart"||action==="rematch"){
       if(this.online&&this.game){this.online.restart();this.toast("已提出重新開始，等待對手同意。");$("#result-copy").textContent="已提出重新開始，等待對手同意。";}
       else {this.game?.restart();$("#result-overlay").classList.add("hidden");$("#pause-overlay").classList.add("hidden");}
     }
     if(action==="reset-keys"){this.controls.reset();this.renderKeySettings();this.toast("已恢復預設按鍵");}
+  }
+  async toggleFullscreen() {
+    if(document.fullscreenElement) {
+      try {await document.exitFullscreen();}
+      catch {this.toast("無法離開全螢幕，請使用瀏覽器的返回手勢。");}
+      return;
+    }
+    if(!document.documentElement.requestFullscreen){this.toast("此瀏覽器不支援全螢幕模式。");return;}
+    try {
+      await document.documentElement.requestFullscreen({navigationUI:"hide"});
+      await this.requestLandscape();
+    } catch {this.toast("全螢幕無法啟用，請確認瀏覽器權限後重試。");}
+  }
+  async requestLandscape() {
+    if(!this.isMobile()||!window.screen?.orientation?.lock)return;
+    try {await window.screen.orientation.lock("landscape");}
+    catch {this.updateOrientationNotice();}
+  }
+  isMobile() {return navigator.maxTouchPoints>0||window.matchMedia("(max-width: 850px)").matches;}
+  updateOrientationNotice() {
+    const portrait=window.matchMedia("(orientation: portrait)").matches;
+    document.body.classList.toggle("mobile-portrait",Boolean(this.game&&this.isMobile()&&portrait));
+  }
+  updateFullscreenButton() {
+    const active=Boolean(document.fullscreenElement);
+    document.documentElement.classList.toggle("game-fullscreen",active);
+    const button=$("[data-action=fullscreen]");
+    if(button){button.textContent=active?"⛶ 離開全螢幕":"⛶ 全螢幕";button.setAttribute("aria-pressed",String(active));}
+    this.updateOrientationNotice();
   }
   startBattle(config,network=null) {
     this.game?.stop();this.game=null;
@@ -90,6 +134,8 @@ export class GameUI {
     $("#battle-mode-label").textContent=modeNames[config.mode];$("#training-tools").classList.toggle("hidden",config.mode!=="training");
     $("#battle-hint").classList.toggle("hidden",Boolean(network));this.buildTouch();
     this.game=new Game({canvas:$("#arena"),config,controls:this.controls,difficulty:this.difficulty,network,onEnd:result=>this.showResult(result),onRound:result=>this.toast(result.winner===-1?"雙方同時淘汰，下一組上場！":`${result.winner===0?"我方":"對手"}勝出，下一組上場！`),onTraining:stats=>{const el=$("#training-stats");if(el)el.textContent=`單次 ${stats.damage}　COMBO ${stats.combo}　總傷害 ${Math.floor(stats.total)}`;}});
+    this.updateOrientationNotice();
+    void this.requestLandscape();
   }
   showResult({winner}) {
     const localWinner=this.online&&winner!==-1?winner===this.game.localSide:!this.online&&winner===0;

@@ -1,0 +1,155 @@
+body.game-active .arena-wrap {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.battle-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.orientation-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  display: none;
+  place-items: center;
+  padding: 24px;
+  background: #10121ff5;
+  text-align: center;
+}
+
+.orientation-overlay > div {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.orientation-overlay strong {
+  font-size: 21px;
+}
+
+.orientation-overlay small {
+  color: var(--muted);
+}
+
+.rotate-icon {
+  color: var(--yellow);
+  font: 64px var(--mono);
+}
+
+body.mobile-portrait .orientation-overlay {
+  display: grid;
+}
+
+html.game-fullscreen,
+html.game-fullscreen body {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+html.game-fullscreen body {
+  background: #10121f;
+}
+
+html.game-fullscreen .shell {
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+html.game-fullscreen .topbar,
+html.game-fullscreen .footer {
+  display: none;
+}
+
+html.game-fullscreen .battle-screen {
+  position: relative;
+  display: block;
+  flex: 1;
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+html.game-fullscreen .battle-topline {
+  position: absolute;
+  z-index: 6;
+  inset: 0 0 auto;
+  margin: 0;
+  padding: 12px 16px;
+  pointer-events: none;
+}
+
+html.game-fullscreen .battle-topline button {
+  pointer-events: auto;
+}
+
+html.game-fullscreen .arena-wrap {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(100vw, 177.78dvh);
+  max-width: none;
+  margin: 0;
+  transform: translate(-50%, -50%);
+}
+
+html.game-fullscreen .arena-wrap canvas {
+  width: 100%;
+  height: auto;
+}
+
+html.game-fullscreen .battle-controls-hint {
+  position: absolute;
+  z-index: 6;
+  right: 0;
+  bottom: 8px;
+  left: 0;
+  padding: 4px;
+  color: #ffffffb8;
+  text-shadow: 0 1px 5px #000;
+  pointer-events: none;
+}
+
+html.game-fullscreen .training-tools {
+  position: absolute;
+  z-index: 6;
+  right: 8px;
+  bottom: 30px;
+  left: 8px;
+  text-shadow: 0 1px 5px #000;
+}
+
+@media (max-width: 600px) {
+  .battle-topline {
+    gap: 5px;
+  }
+
+  .battle-actions {
+    gap: 5px;
+  }
+
+  .battle-actions .small-button,
+  .battle-topline > .back-button {
+    padding: 8px 7px;
+    font-size: 10px;
+  }
+
+  html.game-fullscreen .battle-topline {
+    padding: 8px;
+  }
+
+  html.game-fullscreen .battle-mode-label {
+    font-size: 8px;
+  }
+}
