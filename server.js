@@ -28,7 +28,7 @@ function handle(peer,message) {
   if(message.type==="create"){
     if(peer.room)return sendError(peer,"你已在其他房間中。");
     let code;do{code=String(Math.floor(100000+Math.random()*900000));}while(rooms.has(code));
-    const room={code,mode:message.mode==="teams"?"teams":"duel",players:[]};room.players.push(peer);peer.room=room;peer.side=0;peer.ready=false;peer.characters=[];
+    const room={code,mode:message.mode==="teams"?"teams":"duel",players:[],started:false,finished:false};room.players.push(peer);peer.room=room;peer.side=0;peer.ready=false;peer.characters=[];
     rooms.set(code,room);send(peer,{type:"room",code,mode:room.mode,side:0,players:playersIn(room)});return;
   }
   if(message.type==="join"){
@@ -53,12 +53,12 @@ function handle(peer,message) {
   if(message.type==="start"){
     if(peer.side!==0)return sendError(peer,"只有房主可以開始對戰。");
     if(room.players.length!==2||!room.players.every(p=>p.ready))return sendError(peer,"需要兩位玩家都選好角色並準備。");
-    const lineup=room.players.map(p=>p.characters);room.started=true;for(const p of room.players)send(p,{type:"started",mode:room.mode,lineup});return;
+    const lineup=room.players.map(p=>p.characters);room.started=true;room.finished=false;for(const p of room.players)send(p,{type:"started",mode:room.mode,lineup});return;
   }
   if(message.type==="restart"){
     if(!room.started)return sendError(peer,"目前沒有進行中的對戰。");
     peer.restartReady=true;
-    if(room.players.length===2&&room.players.every(p=>p.restartReady)){for(const p of room.players)p.restartReady=false;for(const p of room.players)send(p,{type:"restart"});}
+    if(room.players.length===2&&room.players.every(p=>p.restartReady)){for(const p of room.players)p.restartReady=false;room.finished=false;for(const p of room.players)send(p,{type:"restart"});}
     else send(peer,{type:"error",message:"已提出重新開始，等待對手同意。"});
     return;
   }
@@ -66,8 +66,23 @@ function handle(peer,message) {
     if(room.started)for(const p of room.players)send(p,{type:"pause",side:peer.side,value:Boolean(message.value)});
     return;
   }
+  if(message.type==="state"){
+    if(peer.side!==0||!room.started||room.finished||!message.state||!Array.isArray(message.state.fighters)||message.state.fighters.length!==2)return;
+    const opponent=room.players.find(p=>p!==peer);if(opponent)send(opponent,{type:"state",state:message.state});
+    return;
+  }
+  if(message.type==="round"){
+    if(peer.side!==0||!room.started||room.finished||![-1,0,1].includes(message.winner))return;
+    const opponent=room.players.find(p=>p!==peer);if(opponent)send(opponent,{type:"round",winner:message.winner});
+    return;
+  }
+  if(message.type==="result"){
+    if(peer.side!==0||!room.started||room.finished||![-1,0,1].includes(message.winner))return;
+    room.finished=true;const opponent=room.players.find(p=>p!==peer);if(opponent)send(opponent,{type:"result",winner:message.winner});
+    return;
+  }
   if(message.type==="input"){
-    if(!message.input||typeof message.input!=="object")return;
+    if(!room.started||room.finished||!message.input||typeof message.input!=="object")return;
     const input={left:!!message.input.left,right:!!message.input.right,guard:!!message.input.guard,jump:!!message.input.jump,attack:!!message.input.attack,skill:Number.isInteger(message.input.skill)?Math.max(-1,Math.min(2,message.input.skill)):-1};
     for(const p of room.players)if(p!==peer)send(p,{type:"input",side:peer.side,input});
   }

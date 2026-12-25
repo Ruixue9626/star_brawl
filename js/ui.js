@@ -66,7 +66,8 @@ export class GameUI {
       const slot=this.mode==="duel"?this.selected.indexOf(f.id):this.selected.indexOf(f.id);
       const card=document.createElement("button");card.className=`fighter-card${slot>=0?" selected":""}`;card.dataset.fighter=f.id;
       const mark=this.mode==="duel"&&slot>=0?`P${slot+1} SELECTED`:slot>=0?`TEAM ${slot+1}`:"";
-      card.innerHTML=`<span class="role">${f.role}</span><span class="picked-mark">${mark}</span><span class="fighter-icon">${f.icon}</span><h3>${f.name}</h3><p>生命 ${f.hp} · 速度 ${Math.round(f.speed/10)}</p>`;
+      const icon=f.spriteSheet?`<span class="fighter-icon" style="background-image:url('${f.spriteSheet.src}');background-size:400% 500%;background-position:0 0;background-repeat:no-repeat"></span>`:`<span class="fighter-icon">${f.icon}</span>`;
+      card.innerHTML=`<span class="role">${f.role}</span><span class="picked-mark">${mark}</span>${icon}<h3>${f.name}</h3><p>生命 ${f.hp} · 速度 ${Math.round(f.speed/10)}</p>`;
       root.append(card);
     }
     const footer=$("#select-footer");
@@ -181,7 +182,7 @@ export class GameUI {
     this.show("battle");$("#pause-overlay").classList.add("hidden");$("#result-overlay").classList.add("hidden");
     $("#battle-mode-label").textContent=modeNames[config.mode];$("#training-tools").classList.toggle("hidden",config.mode!=="training");
     $("#battle-hint").classList.toggle("hidden",Boolean(network));this.buildTouch();
-    this.game=new Game({canvas:$("#arena"),config,controls:this.controls,difficulty:this.difficulty,network,onEnd:result=>this.showResult(result),onRound:result=>{this.toast(result.winner===-1?"雙方同時淘汰，下一組上場！":`${result.winner===0?"我方":"對手"}勝出，下一組上場！`);requestAnimationFrame(()=>this.updateTouchSkillNames());},onTraining:stats=>{const el=$("#training-stats");if(el)el.textContent=`單次 ${stats.damage}　COMBO ${stats.combo}　總傷害 ${Math.floor(stats.total)}`;}});
+    this.game=new Game({canvas:$("#arena"),config,controls:this.controls,difficulty:this.difficulty,network,onEnd:result=>this.showResult(result),onRound:result=>{this.toast(result.winner===-1?"雙方同時淘汰，下一組上場！":`${result.winner===this.game?.localSide?"我方":"對手"}勝出，下一組上場！`);requestAnimationFrame(()=>this.updateTouchSkillNames());},onTraining:stats=>{const el=$("#training-stats");if(el)el.textContent=`單次 ${stats.damage}　COMBO ${stats.combo}　總傷害 ${Math.floor(stats.total)}`;}});
     this.updateTouchSkillNames();
     this.updateOrientationNotice();
     if(this.isMobile()&&!network)void this.enterFullscreen();
@@ -251,6 +252,8 @@ export class GameUI {
       const mine=data.lineup[this.online.side],enemy=data.lineup[1-this.online.side];
       this.difficulty="normal";this.startBattle({mode:data.mode,playerTeam:mine,enemyTeam:enemy,localSide:this.online.side},this.online);
     });
+    this.online.on("round",data=>this.game?.onRound({winner:data.winner}));
+    this.online.on("result",data=>this.game?.applyNetworkResult(data.winner));
     this.online.on("restart",()=>{this.game?.restart();$("#result-overlay").classList.add("hidden");$("#pause-overlay").classList.add("hidden");});
     this.online.on("pause",data=>{if(data.side===this.online.side||!this.game)return;if(data.value){this.game.pause();$("#pause-overlay").classList.remove("hidden");}else{this.game.resume();$("#pause-overlay").classList.add("hidden");}});
     this.online.on("disconnected",()=>{

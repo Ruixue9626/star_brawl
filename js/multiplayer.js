@@ -1,7 +1,7 @@
 export class Multiplayer {
   constructor(onStatus=()=>{}) {
     this.onStatus=onStatus;this.socket=null;this.side=null;this.code="";this.mode="duel";this.players=[];this.handlers=new Map();
-    this.remoteInput={left:false,right:false,guard:false};this.remotePressed={jump:false,attack:false,skill:-1};this.connected=false;
+    this.remoteInput={left:false,right:false,guard:false};this.remotePressed={jump:false,attack:false,skill:-1};this.remoteState=null;this.connected=false;
   }
   on(type,callback) {if(!this.handlers.has(type))this.handlers.set(type,new Set());this.handlers.get(type).add(callback);return()=>this.handlers.get(type)?.delete(callback);}
   emit(type,data){for(const callback of this.handlers.get(type)||[])callback(data);}
@@ -34,8 +34,12 @@ export class Multiplayer {
   restart(){this.send("restart");}
   setPaused(value){this.send("pause",{value});}
   sendInput(input){if(this.socket?.readyState===WebSocket.OPEN)this.send("input",{input});}
+  sendState(state){if(this.socket?.readyState===WebSocket.OPEN)this.send("state",{state});}
+  sendRound(winner){if(this.socket?.readyState===WebSocket.OPEN)this.send("round",{winner});}
+  sendResult(winner){if(this.socket?.readyState===WebSocket.OPEN)this.send("result",{winner});}
   consumeRemoteInput(){const input={...this.remoteInput,...this.remotePressed};this.remotePressed={jump:false,attack:false,skill:-1};return input;}
-  leave(){if(this.socket?.readyState===WebSocket.OPEN)this.socket.close();this.side=null;this.code="";this.players=[];}
+  consumeState(){const state=this.remoteState;this.remoteState=null;return state;}
+  leave(){if(this.socket?.readyState===WebSocket.OPEN)this.socket.close();this.side=null;this.code="";this.players=[];this.remoteState=null;}
   receive(text) {
     let message;try{message=JSON.parse(text);}catch{return;}
     if(message.type==="room"){this.code=message.code;this.mode=message.mode;this.side=message.side;this.players=message.players;this.emit("room",message);}
@@ -48,6 +52,9 @@ export class Multiplayer {
       }
       this.emit("input",message);
     }
+    else if(message.type==="state")this.remoteState=message.state;
+    else if(message.type==="round")this.emit("round",message);
+    else if(message.type==="result")this.emit("result",message);
     else if(message.type==="started")this.emit("started",message);
     else if(message.type==="restart")this.emit("restart",message);
     else if(message.type==="pause")this.emit("pause",message);

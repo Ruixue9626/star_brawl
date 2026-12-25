@@ -1,10 +1,10 @@
 export const fighters = [
-  {id:"milk",name:"鮮奶隊長",icon:"🥛",role:"均衡型",color:"#e5f1ff",accent:"#73b4ed",hp:100,speed:225,jump:570,power:1,guard:.82,skills:[
+  {id:"milk",name:"楷",icon:"🥛",role:"均衡型",color:"#e5f1ff",accent:"#73b4ed",hp:100,speed:225,jump:570,power:1,guard:.82,spriteSheet:{src:"./assets/teen-fighter.png",columns:4,rows:5},skills:[
     {name:"奶泡衝拳",kind:"melee",damage:9,cost:12,cooldown:1.6,range:105,knockback:280},
     {name:"鮮奶飛彈",kind:"projectile",damage:11,cost:22,cooldown:4.2,speed:520,knockback:250},
     {name:"奶力全開",kind:"burst",damage:17,cost:38,cooldown:8,range:160,knockback:520}
   ]},
-  {id:"strawberry",name:"草莓公主",icon:"🍓",role:"高機動型",color:"#ff7295",accent:"#ffe090",hp:88,speed:285,jump:650,power:.9,guard:.95,skills:[
+  {id:"strawberry",name:"奶楷",icon:"🍓",role:"高機動型",color:"#ff7295",accent:"#ffe090",hp:88,speed:285,jump:650,power:.9,guard:.95,spriteSheet:{src:"./assets/mascot-boy.png",columns:4,rows:5},skills:[
     {name:"莓果連踢",kind:"dash",damage:8,cost:12,cooldown:1.5,range:125,knockback:190},
     {name:"草莓飛鏢",kind:"projectile",damage:9,cost:18,cooldown:3.3,speed:650,knockback:180},
     {name:"甜心亂舞",kind:"burst",damage:14,cost:34,cooldown:7,range:175,knockback:390}

@@ -4,6 +4,14 @@ import {FighterAI} from "./ai.js";
 const W=1000,H=560,FLOOR=438,STEP=1/60,GRAVITY=1450;
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const rectHit=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
+const spriteImages=new Map();
+
+function getSpriteImage(src) {
+  if(typeof Image==="undefined")return null;
+  let image=spriteImages.get(src);
+  if(!image){image=new Image();image.src=src;spriteImages.set(src,image);}
+  return image.complete&&image.naturalWidth?image:null;
+}
 
 class Fighter {
   constructor(id,side,x) {
@@ -23,9 +31,10 @@ export class Game {
     this.canvas=canvas;this.ctx=canvas.getContext("2d");this.config=config;this.controls=controls;this.difficulty=difficulty;this.network=network;
     this.onEnd=onEnd;this.onTraining=onTraining;this.onRound=onRound;this.mode=config.mode;this.localSide=config.localSide??0;
     this.playerTeam=[...(config.playerTeam||[config.playerId||"milk"])];this.enemyTeam=[...(config.enemyTeam||[config.enemyId||"strawberry"])];
-    this.playerIndex=0;this.enemyIndex=0;this.timer=this.mode==="training"?Infinity:110;this.elapsed=0;this.active=true;this.paused=false;this.finished=false;
+    this.teams=this.localSide===0?[this.playerTeam,this.enemyTeam]:[this.enemyTeam,this.playerTeam];
+    this.side0Index=0;this.side1Index=0;this.timer=this.mode==="training"?Infinity:110;this.elapsed=0;this.active=true;this.paused=false;this.finished=false;
     this.ai=new FighterAI(difficulty);this.projectiles=[];this.effects=[];this.shake=0;this.damageWindow=0;this.trainingDamage=0;this.trainingCombo=0;this.accumulator=0;this.lastFrame=0;
-    this.fighters=[new Fighter(this.playerTeam[0],0,310),new Fighter(this.enemyTeam[0],1,690)];
+    this.fighters=[new Fighter(this.teams[0][0],0,310),new Fighter(this.teams[1][0],1,690)];
     if(this.mode==="training"){this.fighters[1].character={...this.fighters[1].character,name:"訓練木樁",icon:"🎯",color:"#c8ccd8",accent:"#f9d66b",hp:99999,speed:0,jump:0,power:0,guard:0,skills:[]};this.fighters[1].maxHp=99999;this.fighters[1].hp=99999;}
     this.frame=this.frame.bind(this);this.raf=requestAnimationFrame(this.frame);
   }
@@ -33,7 +42,13 @@ export class Game {
     if(!this.active)return;
     if(!this.lastFrame)this.lastFrame=now;
     const dt=Math.min(.1,(now-this.lastFrame)/1000);this.lastFrame=now;
-    if(!this.paused&&!this.finished) {
+    if(this.network&&this.localSide!==0) {
+      if(!this.paused&&!this.finished) {
+        this.accumulator=Math.min(this.accumulator+dt,.25);
+        while(this.accumulator>=STEP){this.network.sendInput(this.readLocalInput());this.accumulator-=STEP;}
+      }
+      this.applyNetworkState(this.network.consumeState());
+    } else if(!this.paused&&!this.finished) {
       this.accumulator=Math.min(this.accumulator+dt,.25);
       while(this.accumulator>=STEP){this.update(STEP);this.accumulator-=STEP;}
     }
@@ -66,6 +81,7 @@ export class Game {
     this.effects=this.effects.filter(fx=>fx.life>0);
     if(this.mode==="training")this.onTraining({damage:this.trainingDamage,combo:this.trainingCombo,total:this.fighters[0].totalDamage});
     else this.handleKnockout();
+    if(this.network&&this.localSide===0&&!this.finished)this.network.sendState(this.networkState());
   }
   updateFighter(f,input,dt) {
     f.cooldowns=f.cooldowns.map(t=>Math.max(0,t-dt));f.recovery=Math.max(0,f.recovery-dt);f.invulnerable=Math.max(0,f.invulnerable-dt);
@@ -157,6 +173,27 @@ export class Game {
     if(Math.abs(a.x-b.x)<53&&Math.abs(a.y-b.y)<90){const sign=a.x<b.x?-1:1,overlap=(53-Math.abs(a.x-b.x))/2;a.x=clamp(a.x+sign*overlap,65,W-65);b.x=clamp(b.x-sign*overlap,65,W-65);}
   }
   effect(x,y,type,color,life){this.effects.push({x,y,type,color,life,max:life});}
+  networkState() {
+    const fighterFields=["x","y","vx","vy","hp","energy","cooldowns","facing","grounded","stun","invulnerable","guard","shield","attack","recovery","combo","comboTimer","controlledFor","armorTimer","totalDamage","normalChain"];
+    return {
+      elapsed:this.elapsed,timer:this.timer,side0Index:this.side0Index,side1Index:this.side1Index,shake:this.shake,
+      fighters:this.fighters.map(f=>({characterId:f.character.id,...Object.fromEntries(fighterFields.map(key=>[key,Array.isArray(f[key])?[...f[key]]:f[key]&&typeof f[key]==="object"?{...f[key]}:f[key]]))})),
+      projectiles:this.projectiles.map(p=>({...p})),effects:this.effects.map(fx=>({...fx}))
+    };
+  }
+  applyNetworkState(state) {
+    if(!state||!Array.isArray(state.fighters)||state.fighters.length!==2||!Number.isFinite(state.elapsed)||!Number.isFinite(state.timer))return;
+    this.elapsed=state.elapsed;this.timer=state.timer;this.side0Index=state.side0Index;this.side1Index=state.side1Index;this.shake=state.shake||0;
+    for(let i=0;i<2;i++) {
+      const source=state.fighters[i],fighter=this.fighters[i];
+      if(!source||!Array.isArray(source.cooldowns)||source.cooldowns.length!==3)return;
+      if(typeof source.characterId==="string"&&source.characterId!==fighter.character.id){fighter.character=fighterById(source.characterId);fighter.maxHp=fighter.character.hp;}
+      const {characterId,...fighterState}=source;
+      Object.assign(fighter,fighterState,{cooldowns:[...source.cooldowns],attack:source.attack?{...source.attack}:null});
+    }
+    this.projectiles=Array.isArray(state.projectiles)?state.projectiles.map(p=>({...p})):[];
+    this.effects=Array.isArray(state.effects)?state.effects.map(fx=>({...fx})):[];
+  }
   resetTraining(action) {
     const a=this.fighters[0],d=this.fighters[1];
     if(action==="reset"){a.x=310;d.x=690;a.y=d.y=FLOOR;a.vx=a.vy=d.vx=d.vy=0;}
@@ -165,29 +202,35 @@ export class Game {
     a.attack=null;a.stun=d.stun=0;a.recovery=0;this.projectiles=[];
   }
   finish(winner) {
+    if(this.network&&this.localSide!==0)return;
     this.finished=true;
-    if(this.network){this.onEnd({winner,training:false});return;}
+    if(this.network)this.network.sendResult(winner);
     this.onEnd({winner,training:false});
+  }
+  applyNetworkResult(winner) {
+    if(this.localSide===0||this.finished||![-1,0,1].includes(winner))return;
+    this.finished=true;this.onEnd({winner,training:false});
   }
   handleKnockout() {
     if(this.mode==="training")return;
     const a=this.fighters[0].hp<=0,b=this.fighters[1].hp<=0;
     if(!a&&!b)return;
     if(this.mode!=="teams"){this.finish(a&&b?-1:a?1:0);return;}
-    this.paused=true;this.onRound({winner:a&&b?-1:a?1:0});
-    if(a)this.playerIndex++;
-    if(b)this.enemyIndex++;
-    if(this.playerIndex>=this.playerTeam.length||this.enemyIndex>=this.enemyTeam.length){this.paused=false;this.finish(this.playerIndex>=this.playerTeam.length?(this.enemyIndex>=this.enemyTeam.length?-1:1):0);return;}
+    const roundResult={winner:a&&b?-1:a?1:0};
+    this.paused=true;if(this.network)this.network.sendRound(roundResult.winner);this.onRound(roundResult);
+    if(a)this.side0Index++;
+    if(b)this.side1Index++;
+    if(this.side0Index>=this.teams[0].length||this.side1Index>=this.teams[1].length){this.paused=false;this.finish(this.side0Index>=this.teams[0].length?(this.side1Index>=this.teams[1].length?-1:1):0);return;}
     const winner=a&&!b?this.fighters[1]:b&&!a?this.fighters[0]:null,survivorId=winner?.character.id,survivorSide=winner?.side;
-    this.fighters=[new Fighter(this.playerTeam[this.playerIndex],0,310),new Fighter(this.enemyTeam[this.enemyIndex],1,690)];
+    this.fighters=[new Fighter(this.teams[0][this.side0Index],0,310),new Fighter(this.teams[1][this.side1Index],1,690)];
     if(winner){const survivor=this.fighters[survivorSide];survivor.hp=Math.min(survivor.maxHp,Math.max(1,winner.hp)+15);survivor.energy=winner.energy;survivor.character=fighterById(survivorId);}
     this.projectiles=[];this.ai=new FighterAI(this.difficulty);this.timer=110;this.paused=false;
   }
   pause(){this.paused=true;}
   resume(){this.paused=false;this.lastFrame=0;}
   restart() {
-    this.playerIndex=0;this.enemyIndex=0;this.timer=this.mode==="training"?Infinity:110;this.elapsed=0;this.finished=false;this.paused=false;this.projectiles=[];
-    this.fighters=[new Fighter(this.playerTeam[0],0,310),new Fighter(this.enemyTeam[0],1,690)];
+    this.side0Index=0;this.side1Index=0;this.timer=this.mode==="training"?Infinity:110;this.elapsed=0;this.finished=false;this.paused=false;this.projectiles=[];
+    this.fighters=[new Fighter(this.teams[0][0],0,310),new Fighter(this.teams[1][0],1,690)];
     if(this.mode==="training"){this.fighters[1].character={...this.fighters[1].character,name:"訓練木樁",icon:"🎯",color:"#c8ccd8",accent:"#f9d66b",hp:99999,speed:0,jump:0,power:0,guard:0,skills:[]};this.fighters[1].maxHp=99999;this.fighters[1].hp=99999;}
     this.ai=new FighterAI(this.difficulty);this.lastFrame=0;this.accumulator=0;
   }
@@ -212,7 +255,7 @@ export class Game {
     this.drawHealth(c,55,34,385,a,true);this.drawHealth(c,560,34,385,b,false);
     c.textAlign="center";c.fillStyle="#f9d66b";c.font="700 23px 'DM Mono',monospace";
     c.fillText(this.timer===Infinity?"∞":String(Math.ceil(this.timer)).padStart(3,"0"),500,62);
-    c.font="10px 'DM Mono',monospace";c.fillStyle="#c4c3ce";c.fillText(this.mode==="training"?"TRAINING":this.mode==="teams"?`ROUND ${Math.min(this.playerIndex,this.enemyIndex)+1}`:"ROUND 01",500,79);
+    c.font="10px 'DM Mono',monospace";c.fillStyle="#c4c3ce";c.fillText(this.mode==="training"?"TRAINING":this.mode==="teams"?`ROUND ${Math.min(this.side0Index,this.side1Index)+1}`:"ROUND 01",500,79);
   }
   drawHealth(c,x,y,width,f,left) {
     const char=f.character;c.textAlign=left?"left":"right";c.font="700 14px 'Nunito Sans',sans-serif";c.fillStyle="#f4f3ef";c.fillText(`${char.icon} ${char.name}`,left?x:x+width,y+19);
@@ -226,20 +269,35 @@ export class Game {
     c.fillStyle="#c7c7d4";c.font="9px 'DM Mono',monospace";c.fillText(`DMG ${Math.floor(f.totalDamage)}`,left?x:x+width,y+143);
   }
   drawFighter(c,f) {
-    const bob=f.grounded?Math.sin(this.elapsed*8+f.side)*2:0,top=f.y-f.h+bob,x=f.x;
+    const sprite=f.character.spriteSheet?getSpriteImage(f.character.spriteSheet.src):null;
+    const drawHeight=sprite?150:f.h,bob=f.grounded?Math.sin(this.elapsed*8+f.side)*2:0,top=f.y-drawHeight+bob,x=f.x;
     c.save();c.translate(x,0);c.scale(f.facing,1);c.globalAlpha=f.invulnerable>0&&Math.floor(this.elapsed*24)%2===0 ? .45 : 1;
     c.fillStyle="#0006";c.beginPath();c.ellipse(0,FLOOR+7,34,9,0,0,Math.PI*2);c.fill();
-    if(f.guard||f.shield>0){c.strokeStyle=f.shield>0?f.character.accent:"#9ce8ff";c.lineWidth=3;c.globalAlpha=.7;c.beginPath();c.arc(0,top+55,47,-1.3,1.3);c.stroke();c.globalAlpha=1;}
-    c.fillStyle="#242337";c.beginPath();c.roundRect(-17,top+74,15,30,7);c.roundRect(2,top+74,15,30,7);c.fill();
-    c.fillStyle=f.character.color;c.beginPath();c.roundRect(-25,top+38,50,52,16);c.fill();
-    c.fillStyle=f.character.accent;c.globalAlpha=.85;c.fillRect(-18,top+59,36,5);c.globalAlpha=1;
-    c.fillStyle=f.character.color;c.beginPath();c.arc(0,top+24,26,0,Math.PI*2);c.fill();
-    c.strokeStyle="#242337";c.lineWidth=2;c.stroke();
-    c.font="30px system-ui";c.textAlign="center";c.textBaseline="middle";c.fillText(f.character.icon,0,top+25);
-    c.fillStyle="#29283a";c.beginPath();c.roundRect(14,top+47,27,9,5);c.fill();
-    if(f.attack&&f.attack.timer>=f.attack.activeStart&&f.attack.timer<=f.attack.activeEnd){c.globalAlpha=.35;c.fillStyle=f.character.accent;c.beginPath();c.ellipse(48,top+51,f.attack.range*.45,30,-.2,0,Math.PI*2);c.fill();c.globalAlpha=1;}
+    if(f.guard||f.shield>0){c.strokeStyle=f.shield>0?f.character.accent:"#9ce8ff";c.lineWidth=3;c.globalAlpha=.7;c.beginPath();c.arc(0,top+drawHeight*.52,drawHeight*.44,-1.3,1.3);c.stroke();c.globalAlpha=1;}
+    if(sprite)this.drawSpriteFighter(c,f,sprite,top,drawHeight);
+    else {
+      c.fillStyle="#242337";c.beginPath();c.roundRect(-17,top+74,15,30,7);c.roundRect(2,top+74,15,30,7);c.fill();
+      c.fillStyle=f.character.color;c.beginPath();c.roundRect(-25,top+38,50,52,16);c.fill();
+      c.fillStyle=f.character.accent;c.globalAlpha=.85;c.fillRect(-18,top+59,36,5);c.globalAlpha=1;
+      c.fillStyle=f.character.color;c.beginPath();c.arc(0,top+24,26,0,Math.PI*2);c.fill();
+      c.strokeStyle="#242337";c.lineWidth=2;c.stroke();
+      c.font="30px system-ui";c.textAlign="center";c.textBaseline="middle";c.fillText(f.character.icon,0,top+25);
+      c.fillStyle="#29283a";c.beginPath();c.roundRect(14,top+47,27,9,5);c.fill();
+      if(f.attack&&f.attack.timer>=f.attack.activeStart&&f.attack.timer<=f.attack.activeEnd){c.globalAlpha=.35;c.fillStyle=f.character.accent;c.beginPath();c.ellipse(48,top+51,f.attack.range*.45,30,-.2,0,Math.PI*2);c.fill();c.globalAlpha=1;}
+    }
     c.restore();
-    if(f.stun>0){c.fillStyle="#f9d66b";c.font="20px sans-serif";c.textAlign="center";c.fillText("✦",x,FLOOR-f.h-10);}
+    if(f.stun>0){c.fillStyle="#f9d66b";c.font="20px sans-serif";c.textAlign="center";c.fillText("✦",x,top-10);}
+  }
+  drawSpriteFighter(c,f,image,top,height) {
+    const {columns,rows}=f.character.spriteSheet;
+    let row,frame;
+    if(f.guard||f.shield>0){row=4;frame=Math.floor(this.elapsed*5)%columns;}
+    else if(f.attack){row=2;frame=Math.min(columns-1,Math.floor(f.attack.timer/Math.max(f.attack.duration,STEP)*columns));}
+    else if(!f.grounded){row=3;frame=Math.min(columns-1,Math.floor(clamp((FLOOR-f.y)/120,0,.999)*columns));}
+    else if(Math.abs(f.vx)>25){row=1;frame=Math.floor(this.elapsed*10)%columns;}
+    else {row=0;frame=Math.floor(this.elapsed*3)%columns;}
+    const frameWidth=image.naturalWidth/columns,frameHeight=image.naturalHeight/rows,width=height;
+    c.drawImage(image,frame*frameWidth,row*frameHeight,frameWidth,frameHeight,-width/2,top,width,height);
   }
   drawProjectiles(c){for(const p of this.projectiles){c.save();c.shadowBlur=18;c.shadowColor=p.color;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.radius,0,Math.PI*2);c.fill();c.fillStyle="#fff";c.beginPath();c.arc(p.x-p.vx/Math.abs(p.vx)*4,p.y-4,4,0,Math.PI*2);c.fill();c.restore();}}
   drawEffects(c){for(const f of this.effects){const t=1-f.life/f.max;c.globalAlpha=Math.max(0,1-t);c.strokeStyle=f.color;c.lineWidth=3;c.beginPath();c.arc(f.x,f.y,12+t*55,0,Math.PI*2);c.stroke();if(f.type==="impact"){c.font="bold 20px sans-serif";c.fillStyle=f.color;c.fillText("✦",f.x-7,f.y-10);}c.globalAlpha=1;}}
