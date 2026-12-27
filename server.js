@@ -5,7 +5,7 @@ import {extname,join,normalize,resolve,sep} from "node:path";
 import {fileURLToPath} from "node:url";
 
 const root=resolve(fileURLToPath(new URL(".",import.meta.url)));
-const port=Number(process.env.PORT)||8787;
+const PORT = process.env.PORT || 8787;
 const playerCookie="kai-brawl-player-id";
 const mime={".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"text/javascript; charset=utf-8",".json":"application/json; charset=utf-8",".svg":"image/svg+xml",".png":"image/png"};
 const rooms=new Map(),sockets=new Set();
@@ -139,5 +139,5 @@ server.on("upgrade",(req,socket)=>{
   const peer={socket,buffer:Buffer.alloc(0),room:null,closed:false,side:null,ready:false,characters:[],playerId:playerIdFromCookie(req.headers.cookie)};sockets.add(peer);
   socket.on("data",chunk=>parseFrames(peer,chunk));socket.on("close",()=>closePeer(peer));socket.on("error",()=>closePeer(peer));
 });
-server.listen(port,"0.0.0.0",()=>console.log(`KAI BRAWL running at http://localhost:${port}`));
+server.listen(PORT,"0.0.0.0",()=>console.log(`KAI BRAWL running at http://localhost:${PORT}`));
 for(const signal of ["SIGINT","SIGTERM"])process.on(signal,()=>{for(const peer of sockets)peer.socket.destroy();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),1000).unref();});
