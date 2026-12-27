@@ -18,7 +18,7 @@ class Fighter {
     this.character=fighterById(id);this.side=side;this.x=x;this.y=FLOOR;this.vx=0;this.vy=0;this.w=48;this.h=106;
     this.maxHp=this.character.hp;this.hp=this.maxHp;this.energy=40;this.cooldowns=[0,0,0];this.facing=side===0?1:-1;
     this.grounded=true;this.stun=0;this.invulnerable=0;this.guard=false;this.shield=0;this.attack=null;this.recovery=0;
-    this.combo=0;this.comboTimer=0;this.controlledFor=0;this.armorTimer=0;this.totalDamage=0;
+    this.combo=0;this.comboTimer=0;this.controlledFor=0;this.armorTimer=0;this.totalDamage=0;this.attackSerial=0;
   }
   resetTransient() {
     this.vx=0;this.vy=0;this.y=FLOOR;this.stun=0;this.invulnerable=0;this.guard=false;this.shield=0;this.attack=null;
@@ -34,20 +34,22 @@ export class Game {
     this.teams=this.localSide===0?[this.playerTeam,this.enemyTeam]:[this.enemyTeam,this.playerTeam];
     this.side0Index=0;this.side1Index=0;this.timer=this.mode==="training"?Infinity:110;this.elapsed=0;this.active=true;this.paused=false;this.finished=false;
     this.ai=new FighterAI(difficulty);this.projectiles=[];this.effects=[];this.shake=0;this.damageWindow=0;this.trainingDamage=0;this.trainingCombo=0;this.accumulator=0;this.lastFrame=0;
+    this.remoteProjectiles=[];this.remoteEffects=[];this.remoteAttackHits=new Set();this.remoteProjectileHits=new Set();
     this.fighters=[new Fighter(this.teams[0][0],0,310),new Fighter(this.teams[1][0],1,690)];
-    if(this.mode==="training"){this.fighters[1].character={...this.fighters[1].character,name:"訓練木樁",icon:"🎯",color:"#c8ccd8",accent:"#f9d66b",hp:99999,speed:0,jump:0,power:0,guard:0,skills:[]};this.fighters[1].maxHp=99999;this.fighters[1].hp=99999;}
+    if(this.mode==="training"){this.fighters[1].character={...this.fighters[1].character,name:"訓練木樁",icon:"gps_fixed",color:"#c8ccd8",accent:"#f9d66b",hp:99999,speed:0,jump:0,power:0,guard:0,skills:[]};this.fighters[1].maxHp=99999;this.fighters[1].hp=99999;}
     this.frame=this.frame.bind(this);this.raf=requestAnimationFrame(this.frame);
   }
   frame(now) {
     if(!this.active)return;
     if(!this.lastFrame)this.lastFrame=now;
     const dt=Math.min(.1,(now-this.lastFrame)/1000);this.lastFrame=now;
-    if(this.network&&this.localSide!==0) {
+    if(this.network) {
+      this.applyNetworkState(this.network.consumeState());
       if(!this.paused&&!this.finished) {
         this.accumulator=Math.min(this.accumulator+dt,.25);
-        while(this.accumulator>=STEP){this.network.sendInput(this.readLocalInput());this.accumulator-=STEP;}
+        while(this.accumulator>=STEP){this.updateNetwork(STEP);this.network.sendInput(this.readLocalInput());this.accumulator-=STEP;}
       }
-      this.applyNetworkState(this.network.consumeState());
+      if(!this.finished)this.network.sendState(this.networkState());
     } else if(!this.paused&&!this.finished) {
       this.accumulator=Math.min(this.accumulator+dt,.25);
       while(this.accumulator>=STEP){this.update(STEP);this.accumulator-=STEP;}
@@ -112,16 +114,17 @@ export class Game {
   }
   startAttack(f) {
     const n=(f.normalChain||0)%3, base=[3,3,6][n];
-    f.normalChain=n+1;f.attack={kind:"normal",timer:0,duration:.39,activeStart:.1,activeEnd:.2,recovery:.13,damage:base*f.character.power,range:92,knockback:n===2?420:190,hit:false,comboStep:n};
     f.attackSerial=(f.attackSerial||0)+1;
+    f.normalChain=n+1;f.attack={kind:"normal",serial:f.attackSerial,timer:0,duration:.39,activeStart:.1,activeEnd:.2,recovery:.13,damage:base*f.character.power,range:92,knockback:n===2?420:190,hit:false,comboStep:n};
   }
   startSkill(f,index) {
     const skill=f.character.skills[index];if(!skill||f.cooldowns[index]>0||f.energy<skill.cost)return;
+    f.attackSerial=(f.attackSerial||0)+1;
     f.energy-=skill.cost;f.cooldowns[index]=skill.cooldown;
     if(skill.kind==="shield"){f.shield=skill.duration;this.effect(f.x,f.y,"shield",f.character.accent,.75);return;}
     if(skill.kind==="projectile"){this.projectiles.push({side:f.side,x:f.x+f.facing*38,y:f.y-61,vx:f.facing*skill.speed,damage:skill.damage*f.character.power,knockback:skill.knockback,life:2.2,radius:14,color:f.character.accent,hit:false});this.effect(f.x+f.facing*34,f.y-62,"spark",f.character.accent,.25);return;}
     const range=skill.range||110;
-    f.attack={kind:skill.kind,timer:0,duration:skill.kind==="burst" ? .48 : .35,activeStart:skill.kind==="burst" ? .15 : .06,activeEnd:.3,recovery:.18,damage:skill.damage*f.character.power,range,knockback:skill.knockback||250,hit:false,skill:index};
+    f.attack={kind:skill.kind,serial:f.attackSerial,timer:0,duration:skill.kind==="burst" ? .48 : .35,activeStart:skill.kind==="burst" ? .15 : .06,activeEnd:.3,recovery:.18,damage:skill.damage*f.character.power,range,knockback:skill.knockback||250,hit:false,skill:index};
     if(skill.kind==="dash")f.vx=f.facing*f.character.speed*1.8;
     this.effect(f.x+f.facing*42,f.y-52,"spark",f.character.accent,.3);
   }
@@ -172,27 +175,75 @@ export class Game {
     const [a,b]=this.fighters;
     if(Math.abs(a.x-b.x)<53&&Math.abs(a.y-b.y)<90){const sign=a.x<b.x?-1:1,overlap=(53-Math.abs(a.x-b.x))/2;a.x=clamp(a.x+sign*overlap,65,W-65);b.x=clamp(b.x-sign*overlap,65,W-65);}
   }
-  effect(x,y,type,color,life){this.effects.push({x,y,type,color,life,max:life});}
+  effect(x,y,type,color,life){this.effects.push({x,y,type,color,life,max:life,side:this.network?this.localSide:undefined});}
+  updateNetwork(dt) {
+    const local=this.fighters[this.localSide];
+    if(this.localSide===0&&!this.finished&&this.timer!==Infinity){
+      this.timer=Math.max(0,this.timer-dt);
+      if(this.timer===0){this.finish(this.fighters[0].hp===this.fighters[1].hp?-1:this.fighters[0].hp>this.fighters[1].hp?0:1);return;}
+    }
+    this.elapsed+=dt;this.shake=Math.max(0,this.shake-dt);
+    this.updateFighter(local,this.readLocalInput(),dt);
+    this.handleRemoteAttack();
+    this.handleRemoteProjectiles();
+
+    for(const p of this.projectiles)if(p.side===this.localSide){p.x+=p.vx*dt;p.life-=dt;}
+    this.projectiles=this.projectiles.filter(p=>p.side!==this.localSide||p.life>0&&p.x>-40&&p.x<W+40);
+    for(const fx of this.effects)if(fx.side===this.localSide||fx.side===undefined)fx.life-=dt;
+    this.effects=this.effects.filter(fx=>(fx.side!==undefined&&fx.side!==this.localSide)||fx.life>0);
+    if(this.mode==="duel"){
+      const a=this.fighters[0].hp<=0,b=this.fighters[1].hp<=0;
+      if(a||b)this.finish(a&&b?-1:a?1:0);
+    }
+    if(this.mode==="training")this.onTraining({damage:this.trainingDamage,combo:this.trainingCombo,total:local.totalDamage});
+  }
+  handleRemoteAttack() {
+    const local=this.fighters[this.localSide],remote=this.fighters[1-this.localSide];
+    const attack=remote.attack;if(!attack||attack.timer<attack.activeStart||attack.timer>attack.activeEnd)return;
+    const key=`${1-this.localSide}:${attack.serial||0}:${attack.kind}`;
+    if(this.remoteAttackHits.has(key))return;
+    const horizontal=Math.abs(remote.x-local.x),vertical=Math.abs((remote.y-local.h/2)-(local.y-local.h/2));
+    if(horizontal>(attack.range||90)||vertical>105)return;
+    this.remoteAttackHits.add(key);
+    this.hit(remote,local,attack.damage||0,attack.knockback||200,attack.kind||"normal");
+  }
+  handleRemoteProjectiles() {
+    const local=this.fighters[this.localSide];
+    for(const p of this.remoteProjectiles){
+      if(p.hit||p.side===this.localSide)continue;
+      const key=`${p.side}:${p.id||`${p.x}:${p.y}:${p.vx}`}`;
+      if(this.remoteProjectileHits.has(key))continue;
+      if(Math.abs(p.x-local.x)<p.radius+28&&Math.abs(p.y-(local.y-local.h/2))<65){
+        this.remoteProjectileHits.add(key);
+        const owner=this.fighters[1-this.localSide];
+        this.hit(owner,local,p.damage||0,p.knockback||200,"projectile");
+      }
+    }
+  }
   networkState() {
-    const fighterFields=["x","y","vx","vy","hp","energy","cooldowns","facing","grounded","stun","invulnerable","guard","shield","attack","recovery","combo","comboTimer","controlledFor","armorTimer","totalDamage","normalChain"];
+    const fighterFields=["x","y","vx","vy","hp","energy","cooldowns","facing","grounded","stun","invulnerable","guard","shield","attack","recovery","combo","comboTimer","controlledFor","armorTimer","totalDamage","normalChain","attackSerial"];
+    const local=this.fighters[this.localSide];
+    const fighter={characterId:local.character.id,...Object.fromEntries(fighterFields.map(key=>[key,Array.isArray(local[key])?[...local[key]]:local[key]&&typeof local[key]==="object"?{...local[key]}:local[key]]))};
     return {
-      elapsed:this.elapsed,timer:this.timer,side0Index:this.side0Index,side1Index:this.side1Index,shake:this.shake,
-      fighters:this.fighters.map(f=>({characterId:f.character.id,...Object.fromEntries(fighterFields.map(key=>[key,Array.isArray(f[key])?[...f[key]]:f[key]&&typeof f[key]==="object"?{...f[key]}:f[key]]))})),
-      projectiles:this.projectiles.map(p=>({...p})),effects:this.effects.map(fx=>({...fx}))
+      side:this.localSide,elapsed:this.elapsed,timer:this.timer,side0Index:this.side0Index,side1Index:this.side1Index,shake:this.shake,
+      fighter,projectiles:this.projectiles.filter(p=>p.side===this.localSide).map(p=>({...p,side:this.localSide})),
+      effects:this.effects.filter(fx=>fx.side===this.localSide||fx.side===undefined).map(fx=>({...fx,side:this.localSide}))
     };
   }
   applyNetworkState(state) {
-    if(!state||!Array.isArray(state.fighters)||state.fighters.length!==2||!Number.isFinite(state.elapsed)||!Number.isFinite(state.timer))return;
-    this.elapsed=state.elapsed;this.timer=state.timer;this.side0Index=state.side0Index;this.side1Index=state.side1Index;this.shake=state.shake||0;
-    for(let i=0;i<2;i++) {
-      const source=state.fighters[i],fighter=this.fighters[i];
-      if(!source||!Array.isArray(source.cooldowns)||source.cooldowns.length!==3)return;
-      if(typeof source.characterId==="string"&&source.characterId!==fighter.character.id){fighter.character=fighterById(source.characterId);fighter.maxHp=fighter.character.hp;}
-      const {characterId,...fighterState}=source;
-      Object.assign(fighter,fighterState,{cooldowns:[...source.cooldowns],attack:source.attack?{...source.attack}:null});
-    }
-    this.projectiles=Array.isArray(state.projectiles)?state.projectiles.map(p=>({...p})):[];
-    this.effects=Array.isArray(state.effects)?state.effects.map(fx=>({...fx})):[];
+    if(!state||!state.fighter||!Number.isFinite(state.side)||state.side===this.localSide)return;
+    if(!Number.isFinite(state.elapsed)||!Number.isFinite(state.timer))return;
+    if(state.side===0||this.localSide===1){this.elapsed=state.elapsed;this.timer=state.timer;}
+    this.side0Index=state.side0Index;this.side1Index=state.side1Index;this.shake=state.shake||0;
+    const source=state.fighter,fighter=this.fighters[state.side];
+    if(!source||!Array.isArray(source.cooldowns)||source.cooldowns.length!==3)return;
+    if(typeof source.characterId==="string"&&source.characterId!==fighter.character.id){fighter.character=fighterById(source.characterId);fighter.maxHp=fighter.character.hp;}
+    const {characterId,...fighterState}=source;
+    Object.assign(fighter,fighterState,{cooldowns:[...source.cooldowns],attack:source.attack?{...source.attack}:null});
+    this.remoteProjectiles=Array.isArray(state.projectiles)?state.projectiles.map(p=>({...p,side:state.side})):[];
+    this.remoteEffects=Array.isArray(state.effects)?state.effects.map(fx=>({...fx,side:state.side})):[];
+    this.projectiles=[...this.projectiles.filter(p=>p.side===this.localSide),...this.remoteProjectiles];
+    this.effects=[...this.effects.filter(fx=>fx.side===this.localSide||fx.side===undefined).map(fx=>({...fx,side:this.localSide})),...this.remoteEffects];
   }
   resetTraining(action) {
     const a=this.fighters[0],d=this.fighters[1];
@@ -202,13 +253,13 @@ export class Game {
     a.attack=null;a.stun=d.stun=0;a.recovery=0;this.projectiles=[];
   }
   finish(winner) {
-    if(this.network&&this.localSide!==0)return;
+    if(this.network&&this.finished)return;
     this.finished=true;
     if(this.network)this.network.sendResult(winner);
     this.onEnd({winner,training:false});
   }
   applyNetworkResult(winner) {
-    if(this.localSide===0||this.finished||![-1,0,1].includes(winner))return;
+    if(this.finished||![-1,0,1].includes(winner))return;
     this.finished=true;this.onEnd({winner,training:false});
   }
   handleKnockout() {
@@ -231,7 +282,7 @@ export class Game {
   restart() {
     this.side0Index=0;this.side1Index=0;this.timer=this.mode==="training"?Infinity:110;this.elapsed=0;this.finished=false;this.paused=false;this.projectiles=[];
     this.fighters=[new Fighter(this.teams[0][0],0,310),new Fighter(this.teams[1][0],1,690)];
-    if(this.mode==="training"){this.fighters[1].character={...this.fighters[1].character,name:"訓練木樁",icon:"🎯",color:"#c8ccd8",accent:"#f9d66b",hp:99999,speed:0,jump:0,power:0,guard:0,skills:[]};this.fighters[1].maxHp=99999;this.fighters[1].hp=99999;}
+    if(this.mode==="training"){this.fighters[1].character={...this.fighters[1].character,name:"訓練木樁",icon:"gps_fixed",color:"#c8ccd8",accent:"#f9d66b",hp:99999,speed:0,jump:0,power:0,guard:0,skills:[]};this.fighters[1].maxHp=99999;this.fighters[1].hp=99999;}
     this.ai=new FighterAI(this.difficulty);this.lastFrame=0;this.accumulator=0;
   }
   stop(){this.active=false;cancelAnimationFrame(this.raf);}
@@ -258,7 +309,7 @@ export class Game {
     c.font="10px 'DM Mono',monospace";c.fillStyle="#c4c3ce";c.fillText(this.mode==="training"?"TRAINING":this.mode==="teams"?`ROUND ${Math.min(this.side0Index,this.side1Index)+1}`:"ROUND 01",500,79);
   }
   drawHealth(c,x,y,width,f,left) {
-    const char=f.character;c.textAlign=left?"left":"right";c.font="700 14px 'Nunito Sans',sans-serif";c.fillStyle="#f4f3ef";c.fillText(`${char.icon} ${char.name}`,left?x:x+width,y+19);
+    const char=f.character;c.textAlign=left?"left":"right";c.font="700 14px 'Nunito Sans',sans-serif";c.fillStyle="#f4f3ef";c.fillText(char.name,left?x:x+width,y+19);
     c.font="10px 'DM Mono',monospace";c.fillStyle=char.accent;c.fillText(`${Math.ceil(f.hp)} / ${f.maxHp}`,left?x:x+width,y+34);
     const bx=left?x:x+width-275,bw=275;c.fillStyle="#10121dbb";c.fillRect(bx,y+40,bw,13);c.fillStyle=left?"#ff5e7d":"#73e4d4";c.fillRect(left?bx:bx+bw-bw*clamp(f.hp/f.maxHp,0,1),y+40,bw*clamp(f.hp/f.maxHp,0,1),13);
     c.strokeStyle="#fff5";c.strokeRect(bx,y+40,bw,13);
@@ -281,12 +332,11 @@ export class Game {
       c.fillStyle=f.character.accent;c.globalAlpha=.85;c.fillRect(-18,top+59,36,5);c.globalAlpha=1;
       c.fillStyle=f.character.color;c.beginPath();c.arc(0,top+24,26,0,Math.PI*2);c.fill();
       c.strokeStyle="#242337";c.lineWidth=2;c.stroke();
-      c.font="30px system-ui";c.textAlign="center";c.textBaseline="middle";c.fillText(f.character.icon,0,top+25);
       c.fillStyle="#29283a";c.beginPath();c.roundRect(14,top+47,27,9,5);c.fill();
       if(f.attack&&f.attack.timer>=f.attack.activeStart&&f.attack.timer<=f.attack.activeEnd){c.globalAlpha=.35;c.fillStyle=f.character.accent;c.beginPath();c.ellipse(48,top+51,f.attack.range*.45,30,-.2,0,Math.PI*2);c.fill();c.globalAlpha=1;}
     }
     c.restore();
-    if(f.stun>0){c.fillStyle="#f9d66b";c.font="20px sans-serif";c.textAlign="center";c.fillText("✦",x,top-10);}
+    if(f.stun>0){c.fillStyle="#f9d66b";c.beginPath();c.moveTo(x,top-24);c.lineTo(x,top-8);c.moveTo(x-8,top-16);c.lineTo(x+8,top-16);c.strokeStyle="#f9d66b";c.lineWidth=3;c.stroke();}
   }
   drawSpriteFighter(c,f,image,top,height) {
     const {columns,rows}=f.character.spriteSheet;
@@ -300,5 +350,5 @@ export class Game {
     c.drawImage(image,frame*frameWidth,row*frameHeight,frameWidth,frameHeight,-width/2,top,width,height);
   }
   drawProjectiles(c){for(const p of this.projectiles){c.save();c.shadowBlur=18;c.shadowColor=p.color;c.fillStyle=p.color;c.beginPath();c.arc(p.x,p.y,p.radius,0,Math.PI*2);c.fill();c.fillStyle="#fff";c.beginPath();c.arc(p.x-p.vx/Math.abs(p.vx)*4,p.y-4,4,0,Math.PI*2);c.fill();c.restore();}}
-  drawEffects(c){for(const f of this.effects){const t=1-f.life/f.max;c.globalAlpha=Math.max(0,1-t);c.strokeStyle=f.color;c.lineWidth=3;c.beginPath();c.arc(f.x,f.y,12+t*55,0,Math.PI*2);c.stroke();if(f.type==="impact"){c.font="bold 20px sans-serif";c.fillStyle=f.color;c.fillText("✦",f.x-7,f.y-10);}c.globalAlpha=1;}}
+  drawEffects(c){for(const f of this.effects){const t=1-f.life/f.max;c.globalAlpha=Math.max(0,1-t);c.strokeStyle=f.color;c.lineWidth=3;c.beginPath();c.arc(f.x,f.y,12+t*55,0,Math.PI*2);c.stroke();if(f.type==="impact"){c.strokeStyle=f.color;c.beginPath();c.moveTo(f.x,f.y-18);c.lineTo(f.x,f.y+18);c.moveTo(f.x-18,f.y);c.lineTo(f.x+18,f.y);c.stroke();}c.globalAlpha=1;}}
 }

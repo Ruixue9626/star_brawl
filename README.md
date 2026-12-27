@@ -1,4 +1,4 @@
-# 奶家族大亂鬥
+# 楷亂鬥
 
 以原生 HTML、CSS、JavaScript Canvas 2D 製作的橫向格鬥遊戲。遊戲採固定 60 Hz 模擬步長、`requestAnimationFrame` 繪圖，無第三方執行期相依套件。
 

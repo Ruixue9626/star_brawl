@@ -1,6 +1,20 @@
+const playerIdKey="kai-brawl-player-id";
+const ownedRoomPrefix="kai-brawl-owned-room-";
+const newPlayerId=()=>{
+  const bytes=crypto.getRandomValues(new Uint8Array(16));
+  return [...bytes].map(byte=>byte.toString(16).padStart(2,"0")).join("");
+};
+function getPlayerId() {
+  try {
+    let id=localStorage.getItem(playerIdKey);
+    if(!/^[\da-f]{32}$/i.test(id||"")){id=newPlayerId();localStorage.setItem(playerIdKey,id);}
+    return id;
+  } catch {return newPlayerId();}
+}
+
 export class Multiplayer {
   constructor(onStatus=()=>{}) {
-    this.onStatus=onStatus;this.socket=null;this.side=null;this.code="";this.mode="duel";this.players=[];this.handlers=new Map();
+    this.onStatus=onStatus;this.playerId=getPlayerId();this.socket=null;this.side=null;this.code="";this.mode="duel";this.players=[];this.handlers=new Map();
     this.remoteInput={left:false,right:false,guard:false};this.remotePressed={jump:false,attack:false,skill:-1};this.remoteState=null;this.connected=false;
   }
   on(type,callback) {if(!this.handlers.has(type))this.handlers.set(type,new Set());this.handlers.get(type).add(callback);return()=>this.handlers.get(type)?.delete(callback);}
@@ -18,7 +32,7 @@ export class Multiplayer {
       ws.addEventListener("open",()=>{clearTimeout(timeout);this.connected=true;this.onStatus("伺服器連線成功。");resolve();});
       ws.addEventListener("message",e=>this.receive(e.data));
       ws.addEventListener("error",()=>{clearTimeout(timeout);this.onStatus("無法連線。請先啟動 node server.js，並確認網路可連線。");reject(new Error("無法連線至好友對戰伺服器。"));});
-      ws.addEventListener("close",()=>{      this.connected=false;this.remoteInput={left:false,right:false,guard:false};this.remotePressed={jump:false,attack:false,skill:-1};this.emit("disconnected");this.onStatus("連線已中斷。");});
+      ws.addEventListener("close",()=>{this.clearOwnedRoom();this.connected=false;this.remoteInput={left:false,right:false,guard:false};this.remotePressed={jump:false,attack:false,skill:-1};this.emit("disconnected");this.onStatus("連線已中斷。");});
     });
     return this.connectPromise;
   }
@@ -27,7 +41,10 @@ export class Multiplayer {
     this.socket.send(JSON.stringify({type,...payload}));
   }
   async create(mode) {await this.connect();this.send("create",{mode});}
-  async join(code) {await this.connect();this.send("join",{code});}
+  async join(code) {
+    if((this.side===0&&this.code===code)||this.isOwnRoom(code))throw new Error("不能加入自己建立的房間，請邀請另一位玩家。");
+    await this.connect();this.send("join",{code});
+  }
   setCharacters(characters){this.send("select",{characters});}
   ready(value){this.send("ready",{value});}
   start(){this.send("start");}
@@ -39,10 +56,26 @@ export class Multiplayer {
   sendResult(winner){if(this.socket?.readyState===WebSocket.OPEN)this.send("result",{winner});}
   consumeRemoteInput(){const input={...this.remoteInput,...this.remotePressed};this.remotePressed={jump:false,attack:false,skill:-1};return input;}
   consumeState(){const state=this.remoteState;this.remoteState=null;return state;}
-  leave(){if(this.socket?.readyState===WebSocket.OPEN)this.socket.close();this.side=null;this.code="";this.players=[];this.remoteState=null;}
+  leave(){this.clearOwnedRoom();if(this.socket?.readyState===WebSocket.OPEN)this.socket.close();this.side=null;this.code="";this.players=[];this.remoteState=null;}
+  isOwnRoom(code) {
+    try{return localStorage.getItem(`${ownedRoomPrefix}${code}`)===this.playerId;}
+    catch {throw new Error("無法確認房間建立者，請允許瀏覽器儲存後重試。");}
+  }
+  clearOwnedRoom() {
+    if(this.side!==0||!this.code)return;
+    try {
+      const key=`${ownedRoomPrefix}${this.code}`;
+      if(localStorage.getItem(key)===this.playerId)localStorage.removeItem(key);
+    } catch {this.onStatus("無法清除房間識別記錄。");}
+  }
   receive(text) {
     let message;try{message=JSON.parse(text);}catch{return;}
-    if(message.type==="room"){this.code=message.code;this.mode=message.mode;this.side=message.side;this.players=message.players;this.emit("room",message);}
+    if(message.type==="room"){
+      this.code=message.code;this.mode=message.mode;this.side=message.side;this.players=message.players;
+      if(this.side===0)try{localStorage.setItem(`${ownedRoomPrefix}${this.code}`,this.playerId);}
+      catch {this.onStatus("無法記錄房間建立者，無法防止同一瀏覽器自連。");}
+      this.emit("room",message);
+    }
     else if(message.type==="players"){this.players=message.players;this.emit("players",message);}
     else if(message.type==="input"){
       if(message.side!==this.side){
@@ -52,7 +85,10 @@ export class Multiplayer {
       }
       this.emit("input",message);
     }
-    else if(message.type==="state")this.remoteState=message.state;
+    else if(message.type==="state"){
+      if(message.side!==undefined&&message.side===this.side)return;
+      this.remoteState=message.state&&typeof message.state==="object"?{...message.state,side:message.side}:null;
+    }
     else if(message.type==="round")this.emit("round",message);
     else if(message.type==="result")this.emit("result",message);
     else if(message.type==="started")this.emit("started",message);

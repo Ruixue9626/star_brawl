@@ -218,3 +218,7 @@ html.game-fullscreen .training-tools {
     font-size: 8px;
   }
 }
+
+html.game-fullscreen body.home-active .topbar {
+  display: flex;
+}
