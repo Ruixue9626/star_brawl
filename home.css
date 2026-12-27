@@ -183,6 +183,39 @@ body.home-active .home-title-lockup h1 span {
   text-shadow: inherit;
 }
 
+body.home-active .kai-name {
+  position: relative;
+  margin-right: .35em;
+}
+
+body.home-active .kai-name rt {
+  position: absolute;
+  top: .08em;
+  left: 100%;
+  writing-mode: vertical-rl;
+  font-size: .18em;
+  font-weight: 900;
+  letter-spacing: 0;
+  line-height: 1;
+  -webkit-text-stroke: 0;
+  text-shadow: 2px 2px 0 #17172b;
+}
+
+.brand .kai-name {
+  position: relative;
+  margin-right: .6em;
+}
+
+.brand .kai-name rt {
+  position: absolute;
+  top: -.15em;
+  left: 100%;
+  writing-mode: vertical-rl;
+  font-size: .55em;
+  letter-spacing: 0;
+  line-height: 1;
+}
+
 body.home-active .home-mode-switch {
   display: flex;
   gap: 0;

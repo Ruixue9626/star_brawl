@@ -9,12 +9,12 @@ export const fighters = [
     {name:"草莓飛鏢",kind:"projectile",damage:9,cost:18,cooldown:3.3,speed:650,knockback:180},
     {name:"甜心亂舞",kind:"burst",damage:14,cost:34,cooldown:7,range:175,knockback:390}
   ]},
-  {id:"choco",name:"巧克力熊",icon:"fitness_center",role:"高傷害型",color:"#b87953",accent:"#f5c46f",hp:112,speed:180,jump:510,power:1.3,guard:1.05,skills:[
+  {id:"choco",name:"陳信宏",icon:"fitness_center",role:"高傷害型",color:"#1760a8",accent:"#f5c46f",hp:112,speed:180,jump:510,power:1.3,guard:1.05,spriteSheet:{src:"./assets/chen-xinhong.png",columns:4,rows:5},skills:[
     {name:"可可重拳",kind:"melee",damage:13,cost:15,cooldown:2.1,range:112,knockback:360},
     {name:"可可砲彈",kind:"projectile",damage:14,cost:25,cooldown:5,speed:420,knockback:320},
     {name:"熊熊震地",kind:"burst",damage:22,cost:42,cooldown:9,range:185,knockback:600}
   ]},
-  {id:"yogurt",name:"優格騎士",icon:"shield",role:"防禦型",color:"#a9e3cb",accent:"#f7e9ae",hp:125,speed:185,jump:500,power:.9,guard:.62,skills:[
+  {id:"yogurt",name:"女僕信宏",icon:"shield",role:"防禦型",color:"#252336",accent:"#f7e9ae",hp:125,speed:185,jump:500,power:.9,guard:.62,spriteSheet:{src:"./assets/maid-xinhong.png",columns:4,rows:5},skills:[
     {name:"盾牌衝鋒",kind:"dash",damage:8,cost:12,cooldown:1.8,range:115,knockback:230},
     {name:"優格護盾",kind:"shield",damage:0,cost:20,cooldown:5,duration:1.7},
     {name:"騎士裁決",kind:"burst",damage:17,cost:36,cooldown:8,range:175,knockback:480}
