@@ -171,9 +171,14 @@ export class Game {
     }
     this.projectiles=this.projectiles.filter(p=>p.life>0&&p.x>-40&&p.x<W+40);
   }
-  separateFighters() {
+  separateFighters(localSide=null) {
     const [a,b]=this.fighters;
-    if(Math.abs(a.x-b.x)<53&&Math.abs(a.y-b.y)<90){const sign=a.x<b.x?-1:1,overlap=(53-Math.abs(a.x-b.x))/2;a.x=clamp(a.x+sign*overlap,65,W-65);b.x=clamp(b.x-sign*overlap,65,W-65);}
+    if(Math.abs(a.x-b.x)<53&&Math.abs(a.y-b.y)<90){
+      const sign=a.x<b.x?-1:1,overlap=53-Math.abs(a.x-b.x);
+      const distance=localSide===null?overlap/2:overlap;
+      if(localSide!==1)a.x=clamp(a.x+sign*distance,65,W-65);
+      if(localSide!==0)b.x=clamp(b.x-sign*distance,65,W-65);
+    }
   }
   effect(x,y,type,color,life){this.effects.push({x,y,type,color,life,max:life,side:this.network?this.localSide:undefined});}
   updateNetwork(dt) {
@@ -184,6 +189,7 @@ export class Game {
     }
     this.elapsed+=dt;this.shake=Math.max(0,this.shake-dt);
     this.updateFighter(local,this.readLocalInput(),dt);
+    this.separateFighters(this.localSide);
     this.handleRemoteAttack();
     this.handleRemoteProjectiles();
 
@@ -191,10 +197,7 @@ export class Game {
     this.projectiles=this.projectiles.filter(p=>p.side!==this.localSide||p.life>0&&p.x>-40&&p.x<W+40);
     for(const fx of this.effects)if(fx.side===this.localSide||fx.side===undefined)fx.life-=dt;
     this.effects=this.effects.filter(fx=>(fx.side!==undefined&&fx.side!==this.localSide)||fx.life>0);
-    if(this.mode==="duel"){
-      const a=this.fighters[0].hp<=0,b=this.fighters[1].hp<=0;
-      if(a||b)this.finish(a&&b?-1:a?1:0);
-    }
+    if(this.mode!=="training")this.handleKnockout();
     if(this.mode==="training")this.onTraining({damage:this.trainingDamage,combo:this.trainingCombo,total:local.totalDamage});
   }
   handleRemoteAttack() {
